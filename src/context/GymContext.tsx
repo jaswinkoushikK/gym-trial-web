@@ -1,0 +1,482 @@
+import { createContext, useContext, useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
+import { plans as defaultPlans, trainers as defaultTrainers } from '../data/mock'
+
+export type UserRole = 'owner' | 'member'
+
+export interface User {
+  name: string
+  email: string
+  role: UserRole
+  mobile?: string
+  dob?: string
+  gender?: string
+  planId?: string
+  expiry?: string
+}
+
+export interface Trainer {
+  id: number
+  name: string
+  spec: string
+  exp: number
+  rating: number
+  bio: string
+  img: string
+}
+
+export interface SubscriptionPlan {
+  id: string
+  name: string
+  price: number
+  desc: string
+  benefits: string[]
+  popular?: boolean
+}
+
+export interface AttendanceRecord {
+  date: string
+  time: string
+  activity: string
+}
+
+export interface NotificationItem {
+  id: number
+  title: string
+  message: string
+  time: string
+  read: boolean
+}
+
+export interface ActionResult {
+  ok: boolean
+  error?: string
+}
+
+interface StoredAccount {
+  name: string
+  email: string
+  mobile?: string
+  dob?: string
+  gender?: string
+  password: string
+}
+
+const STORAGE_KEYS = {
+  user: 'user',
+  accounts: 'ironvault_accounts',
+  trainers: 'ironvault_trainers',
+  plans: 'ironvault_plans',
+  bookings: 'ironvault_bookings',
+  attendance: 'ironvault_attendance',
+  notifications: 'ironvault_notifications',
+} as const
+
+export const OWNER_EMAIL = (import.meta.env.VITE_OWNER_EMAIL || 'owner@ironvault.fit').toLowerCase()
+const OWNER_PASSWORD = import.meta.env.VITE_OWNER_PASSWORD || 'owner123'
+
+const defaultAttendance: AttendanceRecord[] = [
+  { date: '2026-12-27', time: '07:15 AM', activity: 'Strength Training' },
+  { date: '2026-12-25', time: '08:00 AM', activity: 'Yoga Class' },
+  { date: '2026-12-23', time: '06:05 PM', activity: 'HIIT Session' },
+  { date: '2026-12-21', time: '07:30 AM', activity: 'Cardio & Core' },
+]
+
+const defaultNotifications: NotificationItem[] = [
+  {
+    id: 1,
+    title: 'Membership Active',
+    message: 'Your PREMIUM plan is active through 2027-01-15.',
+    time: '2 hours ago',
+    read: false,
+  },
+  {
+    id: 2,
+    title: 'Upcoming Class Reminder',
+    message: 'HIIT with Arjun Mehta starts Wednesday at 18:00.',
+    time: '1 day ago',
+    read: false,
+  },
+  {
+    id: 3,
+    title: 'Welcome to IRONVAULT',
+    message: 'Check in at the front desk or from your Attendance tab.',
+    time: '5 days ago',
+    read: true,
+  },
+]
+
+function readJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key)
+    if (!raw) return fallback
+    return JSON.parse(raw) as T
+  } catch {
+    return fallback
+  }
+}
+
+function hydrateUser(): User | null {
+  const raw = readJson<Partial<User> | null>(STORAGE_KEYS.user, null)
+  if (!raw || !raw.email) return null
+  const role: UserRole =
+    raw.role === 'owner' && raw.email.toLowerCase() === OWNER_EMAIL ? 'owner' : 'member'
+  return {
+    name: raw.name || (role === 'owner' ? 'Gym Owner' : 'Member'),
+    email: raw.email,
+    role,
+    mobile: raw.mobile || '',
+    dob: raw.dob || '',
+    gender: raw.gender || '',
+    planId: raw.planId || 'premium',
+    expiry: raw.expiry || '2027-01-15',
+  }
+}
+
+interface GymContextValue {
+  user: User | null
+  isOwner: boolean
+  trainers: Trainer[]
+  plans: SubscriptionPlan[]
+  bookedClassIds: number[]
+  attendance: AttendanceRecord[]
+  notifications: NotificationItem[]
+  login: (email: string, password: string) => ActionResult & { user?: User }
+  signup: (data: Omit<StoredAccount, 'password'> & { password: string }) => ActionResult & { user?: User }
+  logout: () => void
+  updateProfile: (patch: Partial<Pick<User, 'name' | 'mobile' | 'dob' | 'gender'>>) => ActionResult
+  addTrainer: (trainer: Omit<Trainer, 'id'>) => ActionResult
+  updateTrainer: (id: number, patch: Partial<Omit<Trainer, 'id'>>) => ActionResult
+  deleteTrainer: (id: number) => ActionResult
+  addPlan: (plan: SubscriptionPlan) => ActionResult
+  updatePlan: (id: string, patch: Partial<Omit<SubscriptionPlan, 'id'>>) => ActionResult
+  deletePlan: (id: string) => ActionResult
+  toggleClassBooking: (classId: number) => void
+  checkInToday: (activity?: string) => ActionResult
+  markNotificationRead: (id: number) => void
+  markAllNotificationsRead: () => void
+}
+
+const GymContext = createContext<GymContextValue | null>(null)
+
+export function GymProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<User | null>(() => hydrateUser())
+  const [trainers, setTrainers] = useState<Trainer[]>(() =>
+    readJson<Trainer[]>(STORAGE_KEYS.trainers, defaultTrainers),
+  )
+  const [plans, setPlans] = useState<SubscriptionPlan[]>(() =>
+    readJson<SubscriptionPlan[]>(STORAGE_KEYS.plans, defaultPlans),
+  )
+  const [bookedClassIds, setBookedClassIds] = useState<number[]>(() =>
+    readJson<number[]>(STORAGE_KEYS.bookings, [2, 3]),
+  )
+  const [attendance, setAttendance] = useState<AttendanceRecord[]>(() =>
+    readJson<AttendanceRecord[]>(STORAGE_KEYS.attendance, defaultAttendance),
+  )
+  const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
+    readJson<NotificationItem[]>(STORAGE_KEYS.notifications, defaultNotifications),
+  )
+
+  const isOwner = user?.role === 'owner' && user.email.toLowerCase() === OWNER_EMAIL
+
+  useEffect(() => {
+    if (user) {
+      localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user))
+    } else {
+      localStorage.removeItem(STORAGE_KEYS.user)
+    }
+  }, [user])
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.trainers, JSON.stringify(trainers))
+  }, [trainers])
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.plans, JSON.stringify(plans))
+  }, [plans])
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.bookings, JSON.stringify(bookedClassIds))
+  }, [bookedClassIds])
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.attendance, JSON.stringify(attendance))
+  }, [attendance])
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.notifications, JSON.stringify(notifications))
+  }, [notifications])
+
+  const login = (emailInput: string, password: string): ActionResult & { user?: User } => {
+    const email = emailInput.trim().toLowerCase()
+    if (!email || !password) {
+      return { ok: false, error: 'Please fill in all fields.' }
+    }
+
+    if (email === OWNER_EMAIL) {
+      if (password !== OWNER_PASSWORD) {
+        return { ok: false, error: 'Invalid owner credentials.' }
+      }
+      const ownerUser: User = {
+        name: 'Gym Owner',
+        email: OWNER_EMAIL,
+        role: 'owner',
+        planId: 'elite',
+        expiry: '2099-12-31',
+      }
+      setUser(ownerUser)
+      return { ok: true, user: ownerUser }
+    }
+
+    const accounts = readJson<StoredAccount[]>(STORAGE_KEYS.accounts, [])
+    const existing = accounts.find(a => a.email.toLowerCase() === email)
+    if (existing && existing.password !== password) {
+      return { ok: false, error: 'Incorrect password.' }
+    }
+
+    const memberUser: User = {
+      name: existing?.name || 'Member',
+      email: existing?.email || emailInput.trim(),
+      role: 'member',
+      mobile: existing?.mobile || '',
+      dob: existing?.dob || '',
+      gender: existing?.gender || '',
+      planId: 'premium',
+      expiry: '2027-01-15',
+    }
+    setUser(memberUser)
+    return { ok: true, user: memberUser }
+  }
+
+  const signup = (
+    data: Omit<StoredAccount, 'password'> & { password: string },
+  ): ActionResult & { user?: User } => {
+    const email = data.email.trim().toLowerCase()
+    if (email === OWNER_EMAIL) {
+      return { ok: false, error: 'This email is reserved for the gym owner.' }
+    }
+
+    const accounts = readJson<StoredAccount[]>(STORAGE_KEYS.accounts, [])
+    const filtered = accounts.filter(a => a.email.toLowerCase() !== email)
+    const nextAccount: StoredAccount = {
+      name: data.name.trim(),
+      email: data.email.trim(),
+      mobile: data.mobile?.trim() || '',
+      dob: data.dob || '',
+      gender: data.gender || '',
+      password: data.password,
+    }
+    localStorage.setItem(STORAGE_KEYS.accounts, JSON.stringify([...filtered, nextAccount]))
+
+    const newUser: User = {
+      name: nextAccount.name,
+      email: nextAccount.email,
+      role: 'member',
+      mobile: nextAccount.mobile,
+      dob: nextAccount.dob,
+      gender: nextAccount.gender,
+      planId: 'premium',
+      expiry: '2027-01-15',
+    }
+    setUser(newUser)
+    return { ok: true, user: newUser }
+  }
+
+  const logout = () => {
+    setUser(null)
+  }
+
+  const updateProfile = (
+    patch: Partial<Pick<User, 'name' | 'mobile' | 'dob' | 'gender'>>,
+  ): ActionResult => {
+    if (!user) return { ok: false, error: 'Not signed in.' }
+    const nextName = patch.name !== undefined ? patch.name.trim() : user.name
+    if (!nextName) return { ok: false, error: 'Name cannot be empty.' }
+    setUser({ ...user, ...patch, name: nextName })
+    return { ok: true }
+  }
+
+  const requireOwner = (subject: string): ActionResult | null => {
+    if (!isOwner) {
+      return { ok: false, error: `Only the gym owner can edit ${subject}.` }
+    }
+    return null
+  }
+
+  const addTrainer = (trainer: Omit<Trainer, 'id'>): ActionResult => {
+    const denied = requireOwner('trainer profiles')
+    if (denied) return denied
+    if (!trainer.name.trim() || !trainer.spec.trim()) {
+      return { ok: false, error: 'Trainer name and specialization are required.' }
+    }
+    setTrainers(prev => {
+      const nextId = prev.reduce((max, t) => Math.max(max, t.id), 0) + 1
+      return [
+        ...prev,
+        {
+          ...trainer,
+          id: nextId,
+          name: trainer.name.trim(),
+          spec: trainer.spec.trim(),
+          bio: trainer.bio.trim(),
+          img: trainer.img.trim() || 'https://images.unsplash.com/photo-1567013127542-490d757e51fc?w=400',
+        },
+      ]
+    })
+    return { ok: true }
+  }
+
+  const updateTrainer = (id: number, patch: Partial<Omit<Trainer, 'id'>>): ActionResult => {
+    const denied = requireOwner('trainer profiles')
+    if (denied) return denied
+    if (patch.name !== undefined && !patch.name.trim()) {
+      return { ok: false, error: 'Trainer name cannot be empty.' }
+    }
+    setTrainers(prev =>
+      prev.map(t =>
+        t.id === id
+          ? {
+              ...t,
+              ...patch,
+              name: patch.name !== undefined ? patch.name.trim() : t.name,
+              spec: patch.spec !== undefined ? patch.spec.trim() : t.spec,
+              bio: patch.bio !== undefined ? patch.bio.trim() : t.bio,
+              img: patch.img !== undefined ? patch.img.trim() : t.img,
+            }
+          : t,
+      ),
+    )
+    return { ok: true }
+  }
+
+  const deleteTrainer = (id: number): ActionResult => {
+    const denied = requireOwner('trainer profiles')
+    if (denied) return denied
+    setTrainers(prev => prev.filter(t => t.id !== id))
+    return { ok: true }
+  }
+
+  const addPlan = (plan: SubscriptionPlan): ActionResult => {
+    const denied = requireOwner('subscriptions')
+    if (denied) return denied
+    const name = plan.name.trim().toUpperCase()
+    if (!name || plan.price <= 0) {
+      return { ok: false, error: 'Plan name and a valid positive price are required.' }
+    }
+    const slug = (plan.id || name)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+    if (!slug) return { ok: false, error: 'Invalid plan name.' }
+    if (plans.some(p => p.id === slug)) {
+      return { ok: false, error: 'A subscription plan with that name already exists.' }
+    }
+    setPlans(prev => [
+      ...prev,
+      {
+        ...plan,
+        id: slug,
+        name,
+        desc: plan.desc.trim(),
+        benefits: plan.benefits.map(b => b.trim()).filter(Boolean),
+      },
+    ])
+    return { ok: true }
+  }
+
+  const updatePlan = (id: string, patch: Partial<Omit<SubscriptionPlan, 'id'>>): ActionResult => {
+    const denied = requireOwner('subscriptions')
+    if (denied) return denied
+    if (patch.name !== undefined && !patch.name.trim()) {
+      return { ok: false, error: 'Plan name cannot be empty.' }
+    }
+    if (patch.price !== undefined && patch.price <= 0) {
+      return { ok: false, error: 'Price must be greater than 0.' }
+    }
+    setPlans(prev =>
+      prev.map(p =>
+        p.id === id
+          ? {
+              ...p,
+              ...patch,
+              name: patch.name !== undefined ? patch.name.trim().toUpperCase() : p.name,
+              desc: patch.desc !== undefined ? patch.desc.trim() : p.desc,
+              benefits:
+                patch.benefits !== undefined
+                  ? patch.benefits.map(b => b.trim()).filter(Boolean)
+                  : p.benefits,
+            }
+          : p,
+      ),
+    )
+    return { ok: true }
+  }
+
+  const deletePlan = (id: string): ActionResult => {
+    const denied = requireOwner('subscriptions')
+    if (denied) return denied
+    setPlans(prev => prev.filter(p => p.id !== id))
+    return { ok: true }
+  }
+
+  const toggleClassBooking = (classId: number) => {
+    setBookedClassIds(prev =>
+      prev.includes(classId) ? prev.filter(id => id !== classId) : [...prev, classId],
+    )
+  }
+
+  const checkInToday = (activity = 'Gym Floor Workout'): ActionResult => {
+    const now = new Date()
+    const date = now.toISOString().slice(0, 10)
+    if (attendance.some(a => a.date === date)) {
+      return { ok: false, error: 'You have already checked in today.' }
+    }
+    const time = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    setAttendance(prev => [{ date, time, activity }, ...prev])
+    return { ok: true }
+  }
+
+  const markNotificationRead = (id: number) => {
+    setNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: true } : n)))
+  }
+
+  const markAllNotificationsRead = () => {
+    setNotifications(prev => prev.map(n => ({ ...n, read: true })))
+  }
+
+  return (
+    <GymContext.Provider
+      value={{
+        user,
+        isOwner,
+        trainers,
+        plans,
+        bookedClassIds,
+        attendance,
+        notifications,
+        login,
+        signup,
+        logout,
+        updateProfile,
+        addTrainer,
+        updateTrainer,
+        deleteTrainer,
+        addPlan,
+        updatePlan,
+        deletePlan,
+        toggleClassBooking,
+        checkInToday,
+        markNotificationRead,
+        markAllNotificationsRead,
+      }}
+    >
+      {children}
+    </GymContext.Provider>
+  )
+}
+
+export function useGym() {
+  const ctx = useContext(GymContext)
+  if (!ctx) throw new Error('useGym must be used within GymProvider')
+  return ctx
+}

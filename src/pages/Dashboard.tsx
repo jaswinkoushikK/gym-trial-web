@@ -1,31 +1,1055 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import type { FormEvent } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import {
+  Bell,
+  Calendar,
+  CheckCircle2,
+  CreditCard,
+  Crown,
+  Dumbbell,
+  LayoutDashboard,
+  Lock,
+  LogOut,
+  Pencil,
+  Plus,
+  ShieldCheck,
+  Trash2,
+  User as UserIcon,
+  Users,
+  X,
+} from 'lucide-react'
+import { classes } from '../data/mock'
+import { useGym } from '../context/GymContext'
+import type { SubscriptionPlan, Trainer } from '../context/GymContext'
+
+type SectionId =
+  | 'overview'
+  | 'profile'
+  | 'membership'
+  | 'trainers'
+  | 'subscriptions'
+  | 'sessions'
+  | 'attendance'
+  | 'payments'
+  | 'notifications'
+
+const NAV_ITEMS: { id: SectionId; label: string; icon: typeof LayoutDashboard; ownerBadge?: boolean }[] = [
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'profile', label: 'Profile', icon: UserIcon },
+  { id: 'membership', label: 'Membership', icon: ShieldCheck },
+  { id: 'trainers', label: 'Trainers', icon: Users, ownerBadge: true },
+  { id: 'subscriptions', label: 'Subscriptions', icon: Crown, ownerBadge: true },
+  { id: 'sessions', label: 'Sessions', icon: Dumbbell },
+  { id: 'attendance', label: 'Attendance', icon: Calendar },
+  { id: 'payments', label: 'Payments', icon: CreditCard },
+  { id: 'notifications', label: 'Notifications', icon: Bell },
+]
+
+const VALID_SECTIONS = new Set<SectionId>(NAV_ITEMS.map(item => item.id))
+
+const emptyTrainerForm = {
+  name: '',
+  spec: 'Strength Training',
+  exp: '5',
+  rating: '4.8',
+  bio: '',
+  img: 'https://images.unsplash.com/photo-1567013127542-490d757e51fc?w=400',
+}
+
+const emptyPlanForm = {
+  name: '',
+  price: '',
+  desc: '',
+  benefits: '',
+  popular: false,
+}
 
 export default function Dashboard() {
-  const [user, setUser] = useState<any>(null)
+  const {
+    user,
+    isOwner,
+    trainers,
+    plans,
+    bookedClassIds,
+    attendance,
+    notifications,
+    logout,
+    updateProfile,
+    addTrainer,
+    updateTrainer,
+    deleteTrainer,
+    addPlan,
+    updatePlan,
+    deletePlan,
+    toggleClassBooking,
+    checkInToday,
+    markNotificationRead,
+    markAllNotificationsRead,
+  } = useGym()
+
   const nav = useNavigate()
-  useEffect(() => { setUser(JSON.parse(localStorage.getItem('user') || 'null')) }, [])
-  if (!user) { nav('/login'); return null }
+  const [searchParams, setSearchParams] = useSearchParams()
+  const paramTab = searchParams.get('tab') as SectionId | null
+  const active: SectionId = paramTab && VALID_SECTIONS.has(paramTab) ? paramTab : 'overview'
+
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+
+  const [profileForm, setProfileForm] = useState({
+    name: user?.name || '',
+    mobile: user?.mobile || '',
+    dob: user?.dob || '',
+    gender: user?.gender || '',
+  })
+  const [nowMs] = useState(() => Date.now())
+
+  const [editingTrainerId, setEditingTrainerId] = useState<number | 'new' | null>(null)
+  const [trainerForm, setTrainerForm] = useState(emptyTrainerForm)
+
+  const [editingPlanId, setEditingPlanId] = useState<string | 'new' | null>(null)
+  const [planForm, setPlanForm] = useState(emptyPlanForm)
+
+  useEffect(() => {
+    if (!user) {
+      nav('/login', { replace: true })
+    }
+  }, [user, nav])
+
+  if (!user) return null
+
+  const selectTab = (id: SectionId) => {
+    setFeedback(null)
+    if (id === 'profile') {
+      setProfileForm({
+        name: user.name || '',
+        mobile: user.mobile || '',
+        dob: user.dob || '',
+        gender: user.gender || '',
+      })
+    }
+    setSearchParams({ tab: id })
+  }
+
+  const showMessage = (type: 'ok' | 'err', text: string) => {
+    setFeedback({ type, text })
+  }
+
+  const currentPlan =
+    plans.find(p => p.id === user.planId) || plans.find(p => p.popular) || plans[0]
+
+  const daysLeft = (() => {
+    if (!user.expiry) return 0
+    const diff = new Date(user.expiry).getTime() - nowMs
+    return Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)))
+  })()
+
+  const unreadCount = notifications.filter(n => !n.read).length
+  const bookedClasses = classes.filter(c => bookedClassIds.includes(c.id))
+
+  const handleProfileSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    const res = updateProfile(profileForm)
+    if (res.ok) showMessage('ok', 'Profile updated successfully.')
+    else showMessage('err', res.error || 'Could not update profile.')
+  }
+
+  const openNewTrainer = () => {
+    setTrainerForm(emptyTrainerForm)
+    setEditingTrainerId('new')
+    setFeedback(null)
+  }
+
+  const openEditTrainer = (t: Trainer) => {
+    setTrainerForm({
+      name: t.name,
+      spec: t.spec,
+      exp: String(t.exp),
+      rating: String(t.rating),
+      bio: t.bio,
+      img: t.img,
+    })
+    setEditingTrainerId(t.id)
+    setFeedback(null)
+  }
+
+  const handleTrainerSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    const payload = {
+      name: trainerForm.name,
+      spec: trainerForm.spec,
+      exp: Math.max(0, Number(trainerForm.exp) || 0),
+      rating: Math.min(5, Math.max(1, Number(trainerForm.rating) || 4.5)),
+      bio: trainerForm.bio,
+      img: trainerForm.img,
+    }
+    const res =
+      editingTrainerId === 'new'
+        ? addTrainer(payload)
+        : editingTrainerId !== null
+          ? updateTrainer(editingTrainerId, payload)
+          : { ok: false, error: 'Nothing selected to save.' }
+
+    if (res.ok) {
+      showMessage('ok', editingTrainerId === 'new' ? 'Trainer added.' : 'Trainer profile updated.')
+      setEditingTrainerId(null)
+    } else {
+      showMessage('err', res.error || 'Action denied.')
+    }
+  }
+
+  const handleDeleteTrainer = (t: Trainer) => {
+    const res = deleteTrainer(t.id)
+    if (res.ok) {
+      showMessage('ok', `Removed trainer ${t.name}.`)
+      if (editingTrainerId === t.id) setEditingTrainerId(null)
+    } else {
+      showMessage('err', res.error || 'Action denied.')
+    }
+  }
+
+  const openNewPlan = () => {
+    setPlanForm(emptyPlanForm)
+    setEditingPlanId('new')
+    setFeedback(null)
+  }
+
+  const openEditPlan = (p: SubscriptionPlan) => {
+    setPlanForm({
+      name: p.name,
+      price: String(p.price),
+      desc: p.desc,
+      benefits: p.benefits.join('\n'),
+      popular: Boolean(p.popular),
+    })
+    setEditingPlanId(p.id)
+    setFeedback(null)
+  }
+
+  const handlePlanSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    const benefits = planForm.benefits
+      .split('\n')
+      .map(b => b.trim())
+      .filter(Boolean)
+    const price = Number(planForm.price)
+    const res =
+      editingPlanId === 'new'
+        ? addPlan({
+            id: planForm.name,
+            name: planForm.name,
+            price,
+            desc: planForm.desc,
+            benefits,
+            popular: planForm.popular,
+          })
+        : editingPlanId !== null
+          ? updatePlan(editingPlanId, {
+              name: planForm.name,
+              price,
+              desc: planForm.desc,
+              benefits,
+              popular: planForm.popular,
+            })
+          : { ok: false, error: 'Nothing selected to save.' }
+
+    if (res.ok) {
+      showMessage('ok', editingPlanId === 'new' ? 'Subscription plan added.' : 'Subscription plan updated.')
+      setEditingPlanId(null)
+    } else {
+      showMessage('err', res.error || 'Action denied.')
+    }
+  }
+
+  const handleDeletePlan = (p: SubscriptionPlan) => {
+    const res = deletePlan(p.id)
+    if (res.ok) {
+      showMessage('ok', `Deleted ${p.name} subscription plan.`)
+      if (editingPlanId === p.id) setEditingPlanId(null)
+    } else {
+      showMessage('err', res.error || 'Action denied.')
+    }
+  }
+
+  const handleCheckIn = () => {
+    const res = checkInToday()
+    if (res.ok) showMessage('ok', 'Checked in for today!')
+    else showMessage('err', res.error || 'Already checked in.')
+  }
+
+  const handleLogout = () => {
+    logout()
+    nav('/')
+  }
+
   return (
-    <div className="max-w-7xl mx-auto px-6 py-8 flex gap-6">
-      <aside className="w-56 bg-white/5 rounded-xl p-4 border border-white/10 h-fit">
-        {['Overview', 'Profile', 'Membership', 'Sessions', 'Attendance', 'Payments', 'Notifications'].map(x => (
-          <div key={x} className="py-2 px-3 rounded hover:bg-white/10 cursor-pointer text-sm">{x}</div>
-        ))}
-        <button onClick={() => { localStorage.removeItem('user'); nav('/') }} className="mt-4 w-full py-2 bg-red-500/20 text-red-400 rounded text-sm">Logout</button>
+    <div className="max-w-7xl mx-auto px-6 py-8 flex flex-col md:flex-row gap-6">
+      <aside className="w-full md:w-64 shrink-0 bg-white/5 rounded-xl p-4 border border-white/10 h-fit">
+        <div className="mb-4 pb-4 border-b border-white/10 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="font-semibold truncate">{user.name}</div>
+            <div className="text-xs text-gray-400 truncate">{user.email}</div>
+          </div>
+          <span
+            className={`text-[10px] uppercase tracking-wider px-2 py-0.5 rounded font-semibold shrink-0 ${
+              isOwner
+                ? 'bg-yellow-500 text-black'
+                : 'bg-white/10 text-gray-300'
+            }`}
+          >
+            {isOwner ? 'Owner' : 'Member'}
+          </span>
+        </div>
+
+        <nav className="flex md:flex-col gap-1 overflow-x-auto pb-2 md:pb-0">
+          {NAV_ITEMS.map(({ id, label, icon: Icon, ownerBadge }) => {
+            const isActive = active === id
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => selectTab(id)}
+                className={`flex items-center justify-between gap-2 py-2 px-3 rounded text-sm whitespace-nowrap transition-colors text-left ${
+                  isActive
+                    ? 'bg-yellow-500 text-black font-semibold'
+                    : 'text-gray-200 hover:bg-white/10'
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{label}</span>
+                </span>
+                {id === 'notifications' && unreadCount > 0 && (
+                  <span
+                    className={`text-[11px] px-1.5 py-0.5 rounded-full font-semibold ${
+                      isActive ? 'bg-black/20 text-black' : 'bg-yellow-500 text-black'
+                    }`}
+                  >
+                    {unreadCount}
+                  </span>
+                )}
+                {ownerBadge && !isOwner && (
+                  <Lock className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-black/70' : 'text-gray-500'}`} />
+                )}
+              </button>
+            )
+          })}
+        </nav>
+
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="mt-4 w-full py-2 px-3 bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded text-sm flex items-center justify-center gap-2 transition-colors"
+        >
+          <LogOut className="w-4 h-4" />
+          Logout
+        </button>
       </aside>
-      <main className="flex-1">
-        <h1 className="text-3xl font-bold mb-2">Welcome, {user.name}</h1>
-        <p className="text-gray-400 mb-6">Your membership is active.</p>
-        <div className="grid md:grid-cols-3 gap-4">
-          <div className="bg-white/5 p-5 rounded-xl border border-white/10"><div className="text-gray-400 text-sm">Active Plan</div><div className="text-xl font-bold text-yellow-500">PREMIUM</div></div>
-          <div className="bg-white/5 p-5 rounded-xl border border-white/10"><div className="text-gray-400 text-sm">Expiry</div><div className="text-xl font-bold">2027-01-15</div></div>
-          <div className="bg-white/5 p-5 rounded-xl border border-white/10"><div className="text-gray-400 text-sm">Days Left</div><div className="text-xl font-bold">356</div></div>
-        </div>
-        <div className="mt-6 bg-white/5 p-5 rounded-xl border border-white/10">
-          <h3 className="font-bold mb-2">Upcoming Sessions</h3>
-          <ul className="text-gray-300 text-sm space-y-1"><li>HIIT — Wed 18:00</li><li>Yoga — Tue 08:00</li></ul>
-        </div>
+
+      <main className="flex-1 min-w-0">
+        {feedback && (
+          <div
+            className={`mb-4 px-4 py-3 rounded-lg border text-sm flex items-center justify-between ${
+              feedback.type === 'ok'
+                ? 'bg-green-500/10 border-green-500/30 text-green-300'
+                : 'bg-red-500/10 border-red-500/30 text-red-300'
+            }`}
+          >
+            <span>{feedback.text}</span>
+            <button type="button" onClick={() => setFeedback(null)} aria-label="Dismiss">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {active === 'overview' && (
+          <div>
+            <h1 className="text-3xl font-bold mb-2">Welcome, {user.name}</h1>
+            <p className="text-gray-400 mb-6">
+              {isOwner
+                ? 'Owner account active — you can manage trainer profiles and subscription plans.'
+                : 'Your membership is active.'}
+            </p>
+            <div className="grid sm:grid-cols-3 gap-4">
+              <div className="bg-white/5 p-5 rounded-xl border border-white/10">
+                <div className="text-gray-400 text-sm">Active Plan</div>
+                <div className="text-xl font-bold text-yellow-500 mt-1">
+                  {currentPlan ? currentPlan.name : 'NONE'}
+                </div>
+              </div>
+              <div className="bg-white/5 p-5 rounded-xl border border-white/10">
+                <div className="text-gray-400 text-sm">Expiry</div>
+                <div className="text-xl font-bold mt-1">{user.expiry || '—'}</div>
+              </div>
+              <div className="bg-white/5 p-5 rounded-xl border border-white/10">
+                <div className="text-gray-400 text-sm">Days Left</div>
+                <div className="text-xl font-bold mt-1">{isOwner ? 'Owner Access' : daysLeft}</div>
+              </div>
+            </div>
+
+            <div className="mt-6 grid md:grid-cols-2 gap-4">
+              <div className="bg-white/5 p-5 rounded-xl border border-white/10">
+                <h3 className="font-bold mb-3">Upcoming Booked Sessions</h3>
+                {bookedClasses.length === 0 ? (
+                  <p className="text-gray-400 text-sm">No sessions booked yet.</p>
+                ) : (
+                  <ul className="text-gray-300 text-sm space-y-2">
+                    {bookedClasses.map(c => (
+                      <li key={c.id} className="flex justify-between">
+                        <span>{c.name} — {c.trainer}</span>
+                        <span className="text-gray-400">{c.date} {c.time}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <button
+                  type="button"
+                  onClick={() => selectTab('sessions')}
+                  className="mt-4 text-sm text-yellow-500 hover:underline"
+                >
+                  Manage sessions →
+                </button>
+              </div>
+
+              <div className="bg-white/5 p-5 rounded-xl border border-white/10">
+                <h3 className="font-bold mb-3">Quick Actions</h3>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => selectTab('trainers')}
+                    className="px-3 py-2 bg-white/10 hover:bg-white/20 rounded text-sm"
+                  >
+                    {isOwner ? 'Edit Trainers' : 'View Trainers'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selectTab('subscriptions')}
+                    className="px-3 py-2 bg-white/10 hover:bg-white/20 rounded text-sm"
+                  >
+                    {isOwner ? 'Edit Subscriptions' : 'View Subscriptions'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selectTab('attendance')}
+                    className="px-3 py-2 bg-yellow-500 text-black font-semibold rounded text-sm"
+                  >
+                    Check In
+                  </button>
+                  {isOwner && (
+                    <Link
+                      to="/admin"
+                      className="px-3 py-2 border border-yellow-500/40 text-yellow-400 rounded text-sm"
+                    >
+                      Admin Stats
+                    </Link>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {active === 'profile' && (
+          <div className="max-w-xl">
+            <h1 className="text-2xl font-bold mb-1">Profile Settings</h1>
+            <p className="text-gray-400 text-sm mb-6">Update your personal details.</p>
+            <form onSubmit={handleProfileSubmit} className="space-y-4 bg-white/5 p-6 rounded-xl border border-white/10">
+              <div>
+                <label className="block text-xs text-gray-400 mb-1">Full Name</label>
+                <input
+                  value={profileForm.name}
+                  onChange={e => setProfileForm({ ...profileForm, name: e.target.value })}
+                  className="w-full px-4 py-2 bg-black/40 rounded border border-white/10"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-gray-400 mb-1">Email (read-only)</label>
+                <input
+                  value={user.email}
+                  disabled
+                  className="w-full px-4 py-2 bg-white/5 rounded border border-white/10 text-gray-400 cursor-not-allowed"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-gray-400 mb-1">Mobile</label>
+                <input
+                  value={profileForm.mobile}
+                  onChange={e => setProfileForm({ ...profileForm, mobile: e.target.value })}
+                  placeholder="+91 98765 43210"
+                  className="w-full px-4 py-2 bg-black/40 rounded border border-white/10"
+                />
+              </div>
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">Date of Birth</label>
+                  <input
+                    type="date"
+                    value={profileForm.dob}
+                    onChange={e => setProfileForm({ ...profileForm, dob: e.target.value })}
+                    className="w-full px-4 py-2 bg-black/40 rounded border border-white/10"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">Gender</label>
+                  <select
+                    value={profileForm.gender}
+                    onChange={e => setProfileForm({ ...profileForm, gender: e.target.value })}
+                    className="w-full px-4 py-2 bg-black/40 rounded border border-white/10"
+                  >
+                    <option value="">Select</option>
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+              </div>
+              <button
+                type="submit"
+                className="px-6 py-2 bg-yellow-500 text-black font-semibold rounded hover:bg-yellow-400"
+              >
+                Save Profile
+              </button>
+            </form>
+          </div>
+        )}
+
+        {active === 'membership' && (
+          <div>
+            <h1 className="text-2xl font-bold mb-1">My Membership</h1>
+            <p className="text-gray-400 text-sm mb-6">Your current subscription status and included perks.</p>
+            {currentPlan ? (
+              <div className="bg-white/5 p-6 rounded-xl border border-yellow-500/40 max-w-2xl">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <div className="text-xs uppercase tracking-wider text-yellow-500">Current Plan</div>
+                    <h2 className="text-3xl font-bold mt-1">{currentPlan.name}</h2>
+                    <p className="text-gray-400 text-sm mt-2">{currentPlan.desc}</p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="text-2xl font-bold text-yellow-500">₹{currentPlan.price}/mo</div>
+                    <div className="text-xs text-gray-400 mt-1">Valid until {user.expiry}</div>
+                  </div>
+                </div>
+                <ul className="mt-5 grid sm:grid-cols-2 gap-2 text-sm text-gray-200">
+                  {currentPlan.benefits.map(b => (
+                    <li key={b} className="flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-yellow-500 shrink-0" />
+                      <span>{b}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-6 flex flex-wrap gap-3">
+                  <Link
+                    to="/memberships"
+                    className="px-4 py-2 bg-yellow-500 text-black font-semibold rounded text-sm"
+                  >
+                    Compare All Plans
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => selectTab('subscriptions')}
+                    className="px-4 py-2 border border-white/20 rounded text-sm hover:border-yellow-500"
+                  >
+                    {isOwner ? 'Manage Subscriptions' : 'View Subscriptions'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <p className="text-gray-400">No subscription plans available.</p>
+            )}
+          </div>
+        )}
+
+        {active === 'trainers' && (
+          <div>
+            <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
+              <div>
+                <h1 className="text-2xl font-bold">Trainer Profiles</h1>
+                <p className="text-gray-400 text-sm mt-1">
+                  {isOwner
+                    ? 'Add, edit, or remove trainers. Changes sync to the public Trainers page.'
+                    : 'View our certified coaches. Editing is restricted to the gym owner.'}
+                </p>
+              </div>
+              {isOwner ? (
+                <button
+                  type="button"
+                  onClick={openNewTrainer}
+                  className="px-4 py-2 bg-yellow-500 text-black font-semibold rounded text-sm flex items-center gap-2 hover:bg-yellow-400"
+                >
+                  <Plus className="w-4 h-4" />
+                  Add Trainer
+                </button>
+              ) : (
+                <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-gray-300">
+                  <Lock className="w-4 h-4 text-yellow-500" />
+                  View only — Only the owner can edit trainer profiles
+                </div>
+              )}
+            </div>
+
+            {isOwner && editingTrainerId !== null && (
+              <form
+                onSubmit={handleTrainerSubmit}
+                className="mb-6 bg-white/5 border border-yellow-500/40 rounded-xl p-5 space-y-4"
+              >
+                <div className="flex items-center justify-between">
+                  <h2 className="font-bold text-lg">
+                    {editingTrainerId === 'new' ? 'Add New Trainer' : 'Edit Trainer Profile'}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setEditingTrainerId(null)}
+                    className="text-gray-400 hover:text-white"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Name</label>
+                    <input
+                      required
+                      value={trainerForm.name}
+                      onChange={e => setTrainerForm({ ...trainerForm, name: e.target.value })}
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Specialization</label>
+                    <input
+                      required
+                      value={trainerForm.spec}
+                      onChange={e => setTrainerForm({ ...trainerForm, spec: e.target.value })}
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Experience (years)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={60}
+                      value={trainerForm.exp}
+                      onChange={e => setTrainerForm({ ...trainerForm, exp: e.target.value })}
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Rating (1–5)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={1}
+                      max={5}
+                      value={trainerForm.rating}
+                      onChange={e => setTrainerForm({ ...trainerForm, rating: e.target.value })}
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">Image URL</label>
+                  <input
+                    value={trainerForm.img}
+                    onChange={e => setTrainerForm({ ...trainerForm, img: e.target.value })}
+                    className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">Bio</label>
+                  <textarea
+                    rows={3}
+                    value={trainerForm.bio}
+                    onChange={e => setTrainerForm({ ...trainerForm, bio: e.target.value })}
+                    className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                  />
+                </div>
+                <div className="flex gap-3">
+                  <button
+                    type="submit"
+                    className="px-5 py-2 bg-yellow-500 text-black font-semibold rounded text-sm hover:bg-yellow-400"
+                  >
+                    {editingTrainerId === 'new' ? 'Create Trainer' : 'Save Changes'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingTrainerId(null)}
+                    className="px-5 py-2 border border-white/20 rounded text-sm"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {trainers.map(t => (
+                <div key={t.id} className="bg-white/5 rounded-xl overflow-hidden border border-white/10 flex flex-col">
+                  <img src={t.img} alt={t.name} className="w-full h-44 object-cover" />
+                  <div className="p-4 flex-1 flex flex-col">
+                    <h3 className="font-bold text-lg">{t.name}</h3>
+                    <p className="text-yellow-500 text-sm">{t.spec}</p>
+                    <p className="text-gray-400 text-xs mt-1">{t.exp} yrs • ⭐ {t.rating}</p>
+                    <p className="text-gray-300 text-sm mt-2 flex-1">{t.bio}</p>
+                    {isOwner && (
+                      <div className="mt-4 flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openEditTrainer(t)}
+                          className="flex-1 py-2 bg-white/10 hover:bg-white/20 rounded text-sm flex items-center justify-center gap-1.5"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTrainer(t)}
+                          className="px-3 py-2 bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded text-sm"
+                          aria-label={`Delete ${t.name}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {active === 'subscriptions' && (
+          <div>
+            <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
+              <div>
+                <h1 className="text-2xl font-bold">Subscription Plans</h1>
+                <p className="text-gray-400 text-sm mt-1">
+                  {isOwner
+                    ? 'Create, edit, or delete membership plans. Changes sync to Memberships and Home.'
+                    : 'Browse available plans. Only the gym owner can modify subscriptions.'}
+                </p>
+              </div>
+              {isOwner ? (
+                <button
+                  type="button"
+                  onClick={openNewPlan}
+                  className="px-4 py-2 bg-yellow-500 text-black font-semibold rounded text-sm flex items-center gap-2 hover:bg-yellow-400"
+                >
+                  <Plus className="w-4 h-4" />
+                  Add Plan
+                </button>
+              ) : (
+                <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-gray-300">
+                  <Lock className="w-4 h-4 text-yellow-500" />
+                  View only — Only the owner can edit subscriptions
+                </div>
+              )}
+            </div>
+
+            {isOwner && editingPlanId !== null && (
+              <form
+                onSubmit={handlePlanSubmit}
+                className="mb-6 bg-white/5 border border-yellow-500/40 rounded-xl p-5 space-y-4"
+              >
+                <div className="flex items-center justify-between">
+                  <h2 className="font-bold text-lg">
+                    {editingPlanId === 'new' ? 'Add Subscription Plan' : 'Edit Subscription Plan'}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setEditingPlanId(null)}
+                    className="text-gray-400 hover:text-white"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Plan Name</label>
+                    <input
+                      required
+                      value={planForm.name}
+                      onChange={e => setPlanForm({ ...planForm, name: e.target.value })}
+                      placeholder="e.g. PLATINUM"
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Monthly Price (₹)</label>
+                    <input
+                      required
+                      type="number"
+                      min={1}
+                      value={planForm.price}
+                      onChange={e => setPlanForm({ ...planForm, price: e.target.value })}
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">Short Description</label>
+                  <input
+                    value={planForm.desc}
+                    onChange={e => setPlanForm({ ...planForm, desc: e.target.value })}
+                    className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">Benefits (one per line)</label>
+                  <textarea
+                    rows={4}
+                    value={planForm.benefits}
+                    onChange={e => setPlanForm({ ...planForm, benefits: e.target.value })}
+                    placeholder="Full gym access&#10;Group classes"
+                    className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-sm text-gray-200">
+                  <input
+                    type="checkbox"
+                    checked={planForm.popular}
+                    onChange={e => setPlanForm({ ...planForm, popular: e.target.checked })}
+                  />
+                  Highlight as Popular plan
+                </label>
+                <div className="flex gap-3">
+                  <button
+                    type="submit"
+                    className="px-5 py-2 bg-yellow-500 text-black font-semibold rounded text-sm hover:bg-yellow-400"
+                  >
+                    {editingPlanId === 'new' ? 'Create Plan' : 'Save Changes'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingPlanId(null)}
+                    className="px-5 py-2 border border-white/20 rounded text-sm"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {plans.map(p => (
+                <div
+                  key={p.id}
+                  className={`bg-white/5 p-6 rounded-xl border flex flex-col ${
+                    p.popular ? 'border-yellow-500' : 'border-white/10'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xl font-bold">{p.name}</h3>
+                    {p.popular && (
+                      <span className="text-[10px] uppercase tracking-wider bg-yellow-500 text-black px-2 py-0.5 rounded font-semibold">
+                        Popular
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-3xl font-bold text-yellow-500 my-3">₹{p.price}/mo</div>
+                  <p className="text-gray-400 text-sm mb-4">{p.desc}</p>
+                  <ul className="space-y-1.5 text-sm text-gray-300 flex-1 mb-5">
+                    {p.benefits.map(b => (
+                      <li key={b}>• {b}</li>
+                    ))}
+                  </ul>
+                  {isOwner ? (
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openEditPlan(p)}
+                        className="flex-1 py-2 bg-white/10 hover:bg-white/20 rounded text-sm flex items-center justify-center gap-1.5"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeletePlan(p)}
+                        className="px-3 py-2 bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded text-sm"
+                        aria-label={`Delete ${p.name}`}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="text-center py-2 text-xs text-gray-400 border border-white/10 rounded">
+                      Managed by Owner
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {active === 'sessions' && (
+          <div>
+            <h1 className="text-2xl font-bold mb-1">Sessions & Classes</h1>
+            <p className="text-gray-400 text-sm mb-6">Book or cancel your upcoming group sessions.</p>
+            <div className="grid md:grid-cols-2 gap-4">
+              {classes.map(c => {
+                const isBooked = bookedClassIds.includes(c.id)
+                return (
+                  <div key={c.id} className="bg-white/5 p-5 rounded-xl border border-white/10">
+                    <div className="flex justify-between items-start gap-2">
+                      <h3 className="text-lg font-bold">{c.name}</h3>
+                      <span className="text-xs px-2 py-0.5 rounded bg-white/10 text-yellow-500">
+                        {c.seats} seats
+                      </span>
+                    </div>
+                    <p className="text-gray-400 text-sm mt-1">
+                      {c.trainer} • {c.date} {c.time} • {c.dur} min
+                    </p>
+                    <p className="text-gray-300 text-sm mt-2">{c.desc}</p>
+                    <button
+                      type="button"
+                      onClick={() => toggleClassBooking(c.id)}
+                      className={`mt-4 px-4 py-2 rounded font-semibold text-sm ${
+                        isBooked
+                          ? 'bg-red-500/20 text-red-300 hover:bg-red-500/30'
+                          : 'bg-yellow-500 text-black hover:bg-yellow-400'
+                      }`}
+                    >
+                      {isBooked ? 'Cancel Booking' : 'Book Session'}
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        {active === 'attendance' && (
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+              <div>
+                <h1 className="text-2xl font-bold">Attendance</h1>
+                <p className="text-gray-400 text-sm mt-1">
+                  Total check-ins recorded: {attendance.length}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleCheckIn}
+                className="px-4 py-2 bg-yellow-500 text-black font-semibold rounded text-sm hover:bg-yellow-400"
+              >
+                Check In Today
+              </button>
+            </div>
+            <div className="bg-white/5 rounded-xl border border-white/10 overflow-hidden">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-white/5 text-gray-400">
+                  <tr>
+                    <th className="px-4 py-3">Date</th>
+                    <th className="px-4 py-3">Time</th>
+                    <th className="px-4 py-3">Activity</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/10">
+                  {attendance.map((rec, i) => (
+                    <tr key={`${rec.date}-${i}`}>
+                      <td className="px-4 py-3">{rec.date}</td>
+                      <td className="px-4 py-3 text-gray-300">{rec.time}</td>
+                      <td className="px-4 py-3 text-yellow-500">{rec.activity}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {active === 'payments' && (
+          <div>
+            <h1 className="text-2xl font-bold mb-1">Payments & Invoices</h1>
+            <p className="text-gray-400 text-sm mb-6">Recent billing activity for your account.</p>
+            <div className="bg-white/5 rounded-xl border border-white/10 overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-white/5 text-gray-400">
+                  <tr>
+                    <th className="px-4 py-3">Invoice</th>
+                    <th className="px-4 py-3">Date</th>
+                    <th className="px-4 py-3">Plan</th>
+                    <th className="px-4 py-3">Amount</th>
+                    <th className="px-4 py-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/10">
+                  {[
+                    { id: 'INV-2026-12', date: '2026-12-15', plan: currentPlan?.name || 'PREMIUM', amount: currentPlan?.price || 2999, status: 'Paid' },
+                    { id: 'INV-2026-11', date: '2026-11-15', plan: currentPlan?.name || 'PREMIUM', amount: currentPlan?.price || 2999, status: 'Paid' },
+                    { id: 'INV-2026-10', date: '2026-10-15', plan: currentPlan?.name || 'PREMIUM', amount: currentPlan?.price || 2999, status: 'Paid' },
+                  ].map(inv => (
+                    <tr key={inv.id}>
+                      <td className="px-4 py-3 font-mono text-xs">{inv.id}</td>
+                      <td className="px-4 py-3 text-gray-300">{inv.date}</td>
+                      <td className="px-4 py-3">{inv.plan}</td>
+                      <td className="px-4 py-3 font-semibold">₹{inv.amount}</td>
+                      <td className="px-4 py-3">
+                        <span className="px-2 py-0.5 rounded text-xs bg-green-500/20 text-green-300">
+                          {inv.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {active === 'notifications' && (
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+              <div>
+                <h1 className="text-2xl font-bold">Notifications</h1>
+                <p className="text-gray-400 text-sm mt-1">
+                  {unreadCount} unread notification{unreadCount === 1 ? '' : 's'}
+                </p>
+              </div>
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  onClick={markAllNotificationsRead}
+                  className="px-4 py-2 border border-white/20 hover:border-yellow-500 rounded text-sm"
+                >
+                  Mark all as read
+                </button>
+              )}
+            </div>
+            <div className="space-y-3">
+              {notifications.map(n => (
+                <div
+                  key={n.id}
+                  className={`p-4 rounded-xl border flex items-start justify-between gap-4 ${
+                    n.read
+                      ? 'bg-white/5 border-white/10'
+                      : 'bg-yellow-500/10 border-yellow-500/40'
+                  }`}
+                >
+                  <div>
+                    <div className="font-semibold flex items-center gap-2">
+                      {n.title}
+                      {!n.read && <span className="w-2 h-2 rounded-full bg-yellow-500" />}
+                    </div>
+                    <p className="text-sm text-gray-300 mt-1">{n.message}</p>
+                    <p className="text-xs text-gray-400 mt-2">{n.time}</p>
+                  </div>
+                  {!n.read && (
+                    <button
+                      type="button"
+                      onClick={() => markNotificationRead(n.id)}
+                      className="text-xs text-yellow-500 hover:underline shrink-0"
+                    >
+                      Mark read
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </main>
     </div>
   )

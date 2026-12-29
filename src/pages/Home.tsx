@@ -1,7 +1,10 @@
 import { Link } from 'react-router-dom'
-import { stats, plans, trainers, testimonials } from '../data/mock'
+import { stats, testimonials } from '../data/mock'
+import { useGym } from '../context/GymContext'
 
 export default function Home() {
+  const { plans, trainers } = useGym()
+
   return (
     <div>
       <section className="relative h-[80vh] flex items-center justify-center text-center">
