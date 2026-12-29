@@ -5,6 +5,7 @@ import {
   Bell,
   Calendar,
   CheckCircle2,
+  ClipboardList,
   CreditCard,
   Crown,
   Dumbbell,
@@ -13,22 +14,26 @@ import {
   LogOut,
   Pencil,
   Plus,
+  Search,
   ShieldCheck,
   Trash2,
   User as UserIcon,
   Users,
+  Wrench,
   X,
 } from 'lucide-react'
 import { classes } from '../data/mock'
 import { useGym } from '../context/GymContext'
-import type { SubscriptionPlan, Trainer } from '../context/GymContext'
+import type { EquipmentItem, SubscriptionPlan, Trainer } from '../context/GymContext'
 
 type SectionId =
   | 'overview'
   | 'profile'
   | 'membership'
+  | 'bookings'
   | 'trainers'
   | 'subscriptions'
+  | 'equipment'
   | 'sessions'
   | 'attendance'
   | 'payments'
@@ -38,8 +43,10 @@ const NAV_ITEMS: { id: SectionId; label: string; icon: typeof LayoutDashboard; o
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'profile', label: 'Profile', icon: UserIcon },
   { id: 'membership', label: 'Membership', icon: ShieldCheck },
+  { id: 'bookings', label: 'Bookings', icon: ClipboardList },
   { id: 'trainers', label: 'Trainers', icon: Users, ownerBadge: true },
   { id: 'subscriptions', label: 'Subscriptions', icon: Crown, ownerBadge: true },
+  { id: 'equipment', label: 'Equipment', icon: Wrench, ownerBadge: true },
   { id: 'sessions', label: 'Sessions', icon: Dumbbell },
   { id: 'attendance', label: 'Attendance', icon: Calendar },
   { id: 'payments', label: 'Payments', icon: CreditCard },
@@ -65,12 +72,25 @@ const emptyPlanForm = {
   popular: false,
 }
 
+const emptyEquipmentForm = {
+  name: '',
+  cat: 'Strength',
+  level: 'Beginner',
+  purpose: '',
+  muscles: '',
+  desc: '',
+  img: 'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=400',
+}
+
 export default function Dashboard() {
   const {
     user,
     isOwner,
     trainers,
     plans,
+    equipment,
+    trainerBookings,
+    sessionBookings,
     bookedClassIds,
     attendance,
     notifications,
@@ -82,7 +102,13 @@ export default function Dashboard() {
     addPlan,
     updatePlan,
     deletePlan,
+    addEquipment,
+    updateEquipment,
+    deleteEquipment,
+    cancelTrainerBooking,
+    removeTrainerBooking,
     toggleClassBooking,
+    removeSessionBooking,
     checkInToday,
     markNotificationRead,
     markAllNotificationsRead,
@@ -94,6 +120,8 @@ export default function Dashboard() {
   const active: SectionId = paramTab && VALID_SECTIONS.has(paramTab) ? paramTab : 'overview'
 
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+  const [bookingFilter, setBookingFilter] = useState<'all' | 'trainers' | 'sessions'>('all')
+  const [bookingSearch, setBookingSearch] = useState('')
 
   const [profileForm, setProfileForm] = useState({
     name: user?.name || '',
@@ -108,6 +136,9 @@ export default function Dashboard() {
 
   const [editingPlanId, setEditingPlanId] = useState<string | 'new' | null>(null)
   const [planForm, setPlanForm] = useState(emptyPlanForm)
+
+  const [editingEquipmentId, setEditingEquipmentId] = useState<number | 'new' | null>(null)
+  const [equipmentForm, setEquipmentForm] = useState(emptyEquipmentForm)
 
   useEffect(() => {
     if (!user) {
@@ -145,6 +176,37 @@ export default function Dashboard() {
 
   const unreadCount = notifications.filter(n => !n.read).length
   const bookedClasses = classes.filter(c => bookedClassIds.includes(c.id))
+
+  const visibleTrainerBookings = (isOwner
+    ? trainerBookings
+    : trainerBookings.filter(b => b.memberEmail.toLowerCase() === user.email.toLowerCase())
+  ).filter(b => {
+    const q = bookingSearch.trim().toLowerCase()
+    if (!q) return true
+    return (
+      b.memberName.toLowerCase().includes(q) ||
+      b.memberEmail.toLowerCase().includes(q) ||
+      b.trainerName.toLowerCase().includes(q)
+    )
+  })
+
+  const visibleSessionBookings = (isOwner
+    ? sessionBookings
+    : sessionBookings.filter(b => b.memberEmail.toLowerCase() === user.email.toLowerCase())
+  ).filter(b => {
+    const q = bookingSearch.trim().toLowerCase()
+    if (!q) return true
+    return (
+      b.memberName.toLowerCase().includes(q) ||
+      b.memberEmail.toLowerCase().includes(q) ||
+      b.className.toLowerCase().includes(q) ||
+      b.trainerName.toLowerCase().includes(q)
+    )
+  })
+
+  const totalBookingsBadge = isOwner
+    ? trainerBookings.length + sessionBookings.length
+    : visibleTrainerBookings.length + visibleSessionBookings.length
 
   const handleProfileSubmit = (e: FormEvent) => {
     e.preventDefault()
@@ -270,6 +332,54 @@ export default function Dashboard() {
     }
   }
 
+  const openNewEquipment = () => {
+    setEquipmentForm(emptyEquipmentForm)
+    setEditingEquipmentId('new')
+    setFeedback(null)
+  }
+
+  const openEditEquipment = (item: EquipmentItem) => {
+    setEquipmentForm({
+      name: item.name,
+      cat: item.cat,
+      level: item.level,
+      purpose: item.purpose,
+      muscles: item.muscles,
+      desc: item.desc,
+      img: item.img,
+    })
+    setEditingEquipmentId(item.id)
+    setFeedback(null)
+  }
+
+  const handleEquipmentSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    const payload = { ...equipmentForm }
+    const res =
+      editingEquipmentId === 'new'
+        ? addEquipment(payload)
+        : editingEquipmentId !== null
+          ? updateEquipment(editingEquipmentId, payload)
+          : { ok: false, error: 'Nothing selected to save.' }
+
+    if (res.ok) {
+      showMessage('ok', editingEquipmentId === 'new' ? 'Equipment added.' : 'Equipment updated.')
+      setEditingEquipmentId(null)
+    } else {
+      showMessage('err', res.error || 'Action denied.')
+    }
+  }
+
+  const handleDeleteEquipment = (item: EquipmentItem) => {
+    const res = deleteEquipment(item.id)
+    if (res.ok) {
+      showMessage('ok', `Removed ${item.name}.`)
+      if (editingEquipmentId === item.id) setEditingEquipmentId(null)
+    } else {
+      showMessage('err', res.error || 'Action denied.')
+    }
+  }
+
   const handleCheckIn = () => {
     const res = checkInToday()
     if (res.ok) showMessage('ok', 'Checked in for today!')
@@ -291,9 +401,7 @@ export default function Dashboard() {
           </div>
           <span
             className={`text-[10px] uppercase tracking-wider px-2 py-0.5 rounded font-semibold shrink-0 ${
-              isOwner
-                ? 'bg-yellow-500 text-black'
-                : 'bg-white/10 text-gray-300'
+              isOwner ? 'bg-yellow-500 text-black' : 'bg-white/10 text-gray-300'
             }`}
           >
             {isOwner ? 'Owner' : 'Member'}
@@ -325,6 +433,15 @@ export default function Dashboard() {
                     }`}
                   >
                     {unreadCount}
+                  </span>
+                )}
+                {id === 'bookings' && isOwner && totalBookingsBadge > 0 && (
+                  <span
+                    className={`text-[11px] px-1.5 py-0.5 rounded-full font-semibold ${
+                      isActive ? 'bg-black/20 text-black' : 'bg-white/15 text-yellow-400'
+                    }`}
+                  >
+                    {totalBookingsBadge}
                   </span>
                 )}
                 {ownerBadge && !isOwner && (
@@ -366,30 +483,78 @@ export default function Dashboard() {
             <h1 className="text-3xl font-bold mb-2">Welcome, {user.name}</h1>
             <p className="text-gray-400 mb-6">
               {isOwner
-                ? 'Owner account active — you can manage trainer profiles and subscription plans.'
+                ? 'Owner Portal active — view all trainer & session bookings and edit trainers, subscriptions, and equipment.'
                 : 'Your membership is active.'}
             </p>
-            <div className="grid sm:grid-cols-3 gap-4">
-              <div className="bg-white/5 p-5 rounded-xl border border-white/10">
-                <div className="text-gray-400 text-sm">Active Plan</div>
-                <div className="text-xl font-bold text-yellow-500 mt-1">
-                  {currentPlan ? currentPlan.name : 'NONE'}
-                </div>
-              </div>
-              <div className="bg-white/5 p-5 rounded-xl border border-white/10">
-                <div className="text-gray-400 text-sm">Expiry</div>
-                <div className="text-xl font-bold mt-1">{user.expiry || '—'}</div>
-              </div>
-              <div className="bg-white/5 p-5 rounded-xl border border-white/10">
-                <div className="text-gray-400 text-sm">Days Left</div>
-                <div className="text-xl font-bold mt-1">{isOwner ? 'Owner Access' : daysLeft}</div>
-              </div>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {isOwner ? (
+                <>
+                  <div className="bg-white/5 p-5 rounded-xl border border-white/10">
+                    <div className="text-gray-400 text-sm">Trainer Bookings</div>
+                    <div className="text-2xl font-bold text-yellow-500 mt-1">{trainerBookings.length}</div>
+                  </div>
+                  <div className="bg-white/5 p-5 rounded-xl border border-white/10">
+                    <div className="text-gray-400 text-sm">Session Bookings</div>
+                    <div className="text-2xl font-bold text-yellow-500 mt-1">{sessionBookings.length}</div>
+                  </div>
+                  <div className="bg-white/5 p-5 rounded-xl border border-white/10">
+                    <div className="text-gray-400 text-sm">Trainers</div>
+                    <div className="text-2xl font-bold mt-1">{trainers.length}</div>
+                  </div>
+                  <div className="bg-white/5 p-5 rounded-xl border border-white/10">
+                    <div className="text-gray-400 text-sm">Equipment Items</div>
+                    <div className="text-2xl font-bold mt-1">{equipment.length}</div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="bg-white/5 p-5 rounded-xl border border-white/10">
+                    <div className="text-gray-400 text-sm">Active Plan</div>
+                    <div className="text-xl font-bold text-yellow-500 mt-1">
+                      {currentPlan ? currentPlan.name : 'NONE'}
+                    </div>
+                  </div>
+                  <div className="bg-white/5 p-5 rounded-xl border border-white/10">
+                    <div className="text-gray-400 text-sm">Expiry</div>
+                    <div className="text-xl font-bold mt-1">{user.expiry || '—'}</div>
+                  </div>
+                  <div className="bg-white/5 p-5 rounded-xl border border-white/10">
+                    <div className="text-gray-400 text-sm">Days Left</div>
+                    <div className="text-xl font-bold mt-1">{daysLeft}</div>
+                  </div>
+                  <div className="bg-white/5 p-5 rounded-xl border border-white/10">
+                    <div className="text-gray-400 text-sm">My Bookings</div>
+                    <div className="text-xl font-bold mt-1">{totalBookingsBadge}</div>
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="mt-6 grid md:grid-cols-2 gap-4">
               <div className="bg-white/5 p-5 rounded-xl border border-white/10">
-                <h3 className="font-bold mb-3">Upcoming Booked Sessions</h3>
-                {bookedClasses.length === 0 ? (
+                <h3 className="font-bold mb-3">
+                  {isOwner ? 'Latest Trainer & Session Bookings' : 'Upcoming Booked Sessions'}
+                </h3>
+                {isOwner ? (
+                  <ul className="text-gray-300 text-sm space-y-2">
+                    {trainerBookings.slice(0, 3).map(b => (
+                      <li key={`t-${b.id}`} className="flex justify-between gap-2">
+                        <span className="truncate">
+                          <span className="text-yellow-500">{b.memberName}</span> → {b.trainerName}
+                        </span>
+                        <span className="text-gray-400 shrink-0">{b.preferredDate}</span>
+                      </li>
+                    ))}
+                    {sessionBookings.slice(0, 2).map(b => (
+                      <li key={`s-${b.id}`} className="flex justify-between gap-2">
+                        <span className="truncate">
+                          <span className="text-yellow-500">{b.memberName}</span> → {b.className}
+                        </span>
+                        <span className="text-gray-400 shrink-0">{b.schedule}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : bookedClasses.length === 0 ? (
                   <p className="text-gray-400 text-sm">No sessions booked yet.</p>
                 ) : (
                   <ul className="text-gray-300 text-sm space-y-2">
@@ -403,16 +568,25 @@ export default function Dashboard() {
                 )}
                 <button
                   type="button"
-                  onClick={() => selectTab('sessions')}
+                  onClick={() => selectTab(isOwner ? 'bookings' : 'sessions')}
                   className="mt-4 text-sm text-yellow-500 hover:underline"
                 >
-                  Manage sessions →
+                  {isOwner ? 'View all bookings →' : 'Manage sessions →'}
                 </button>
               </div>
 
               <div className="bg-white/5 p-5 rounded-xl border border-white/10">
                 <h3 className="font-bold mb-3">Quick Actions</h3>
                 <div className="flex flex-wrap gap-2">
+                  {isOwner && (
+                    <button
+                      type="button"
+                      onClick={() => selectTab('bookings')}
+                      className="px-3 py-2 bg-yellow-500 text-black font-semibold rounded text-sm"
+                    >
+                      View Bookings
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => selectTab('trainers')}
@@ -429,11 +603,20 @@ export default function Dashboard() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => selectTab('attendance')}
-                    className="px-3 py-2 bg-yellow-500 text-black font-semibold rounded text-sm"
+                    onClick={() => selectTab('equipment')}
+                    className="px-3 py-2 bg-white/10 hover:bg-white/20 rounded text-sm"
                   >
-                    Check In
+                    {isOwner ? 'Edit Equipment' : 'View Equipment'}
                   </button>
+                  {!isOwner && (
+                    <button
+                      type="button"
+                      onClick={() => selectTab('attendance')}
+                      className="px-3 py-2 bg-yellow-500 text-black font-semibold rounded text-sm"
+                    >
+                      Check In
+                    </button>
+                  )}
                   {isOwner && (
                     <Link
                       to="/admin"
@@ -445,6 +628,211 @@ export default function Dashboard() {
                 </div>
               </div>
             </div>
+          </div>
+        )}
+
+        {active === 'bookings' && (
+          <div>
+            <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
+              <div>
+                <h1 className="text-2xl font-bold">
+                  {isOwner ? 'Trainer & Session Bookings' : 'My Bookings'}
+                </h1>
+                <p className="text-gray-400 text-sm mt-1">
+                  {isOwner
+                    ? 'See every member who booked a personal trainer or group session.'
+                    : 'Track your booked personal trainers and group fitness sessions.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
+                  <input
+                    value={bookingSearch}
+                    onChange={e => setBookingSearch(e.target.value)}
+                    placeholder="Search member, trainer, class..."
+                    className="pl-9 pr-3 py-2 bg-white/5 border border-white/10 rounded text-sm w-60"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2 mb-6">
+              {[
+                { id: 'all' as const, label: `All (${visibleTrainerBookings.length + visibleSessionBookings.length})` },
+                { id: 'trainers' as const, label: `Trainer Bookings (${visibleTrainerBookings.length})` },
+                { id: 'sessions' as const, label: `Session Bookings (${visibleSessionBookings.length})` },
+              ].map(f => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setBookingFilter(f.id)}
+                  className={`px-4 py-1.5 rounded text-sm ${
+                    bookingFilter === f.id ? 'bg-yellow-500 text-black font-semibold' : 'bg-white/5 text-gray-300 hover:bg-white/10'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            {(bookingFilter === 'all' || bookingFilter === 'trainers') && (
+              <section className="mb-8">
+                <h2 className="text-lg font-bold mb-3 flex items-center gap-2">
+                  <Users className="w-4 h-4 text-yellow-500" />
+                  Who Booked Trainers
+                </h2>
+                {visibleTrainerBookings.length === 0 ? (
+                  <div className="bg-white/5 border border-white/10 rounded-xl p-6 text-sm text-gray-400">
+                    No trainer bookings found.
+                  </div>
+                ) : (
+                  <div className="bg-white/5 rounded-xl border border-white/10 overflow-x-auto">
+                    <table className="w-full text-sm text-left">
+                      <thead className="bg-white/5 text-gray-400">
+                        <tr>
+                          <th className="px-4 py-3">Member</th>
+                          <th className="px-4 py-3">Trainer</th>
+                          <th className="px-4 py-3">Preferred Slot</th>
+                          <th className="px-4 py-3">Notes</th>
+                          <th className="px-4 py-3">Status</th>
+                          <th className="px-4 py-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/10">
+                        {visibleTrainerBookings.map(b => (
+                          <tr key={b.id}>
+                            <td className="px-4 py-3">
+                              <div className="font-semibold">{b.memberName}</div>
+                              <div className="text-xs text-gray-400">{b.memberEmail}</div>
+                            </td>
+                            <td className="px-4 py-3 text-yellow-500 font-medium">{b.trainerName}</td>
+                            <td className="px-4 py-3 text-gray-300">
+                              <div>{b.preferredDate} • {b.preferredTime}</div>
+                              <div className="text-xs text-gray-500">Booked {b.bookedAt}</div>
+                            </td>
+                            <td className="px-4 py-3 text-gray-300 max-w-xs truncate">{b.notes || '—'}</td>
+                            <td className="px-4 py-3">
+                              <span
+                                className={`px-2 py-0.5 rounded text-xs font-medium ${
+                                  b.status === 'Confirmed'
+                                    ? 'bg-green-500/20 text-green-300'
+                                    : 'bg-red-500/20 text-red-300'
+                                }`}
+                              >
+                                {b.status}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-right whitespace-nowrap">
+                              <div className="inline-flex gap-2">
+                                {b.status === 'Confirmed' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const res = cancelTrainerBooking(b.id)
+                                      if (res.ok) showMessage('ok', 'Trainer booking cancelled.')
+                                      else showMessage('err', res.error || 'Could not cancel booking.')
+                                    }}
+                                    className="px-2.5 py-1 bg-white/10 hover:bg-white/20 rounded text-xs"
+                                  >
+                                    Cancel
+                                  </button>
+                                )}
+                                {isOwner && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const res = removeTrainerBooking(b.id)
+                                      if (res.ok) showMessage('ok', 'Trainer booking removed.')
+                                      else showMessage('err', res.error || 'Action denied.')
+                                    }}
+                                    className="p-1.5 bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded"
+                                    aria-label="Remove trainer booking"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {(bookingFilter === 'all' || bookingFilter === 'sessions') && (
+              <section>
+                <h2 className="text-lg font-bold mb-3 flex items-center gap-2">
+                  <Dumbbell className="w-4 h-4 text-yellow-500" />
+                  Who Booked Sessions
+                </h2>
+                {visibleSessionBookings.length === 0 ? (
+                  <div className="bg-white/5 border border-white/10 rounded-xl p-6 text-sm text-gray-400">
+                    No session bookings found.
+                  </div>
+                ) : (
+                  <div className="bg-white/5 rounded-xl border border-white/10 overflow-x-auto">
+                    <table className="w-full text-sm text-left">
+                      <thead className="bg-white/5 text-gray-400">
+                        <tr>
+                          <th className="px-4 py-3">Member</th>
+                          <th className="px-4 py-3">Session / Class</th>
+                          <th className="px-4 py-3">Trainer</th>
+                          <th className="px-4 py-3">Schedule</th>
+                          <th className="px-4 py-3">Booked On</th>
+                          <th className="px-4 py-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/10">
+                        {visibleSessionBookings.map(b => (
+                          <tr key={b.id}>
+                            <td className="px-4 py-3">
+                              <div className="font-semibold">{b.memberName}</div>
+                              <div className="text-xs text-gray-400">{b.memberEmail}</div>
+                            </td>
+                            <td className="px-4 py-3 text-yellow-500 font-medium">{b.className}</td>
+                            <td className="px-4 py-3 text-gray-300">{b.trainerName}</td>
+                            <td className="px-4 py-3 text-gray-300">{b.schedule}</td>
+                            <td className="px-4 py-3 text-gray-400">{b.bookedAt}</td>
+                            <td className="px-4 py-3 text-right whitespace-nowrap">
+                              {isOwner ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const res = removeSessionBooking(b.id)
+                                    if (res.ok) showMessage('ok', 'Session booking removed.')
+                                    else showMessage('err', res.error || 'Action denied.')
+                                  }}
+                                  className="p-1.5 bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded"
+                                  aria-label="Remove session booking"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const res = toggleClassBooking(b.classId)
+                                    if (res.ok) showMessage('ok', `Cancelled ${b.className}.`)
+                                    else showMessage('err', res.error || 'Could not cancel.')
+                                  }}
+                                  className="px-2.5 py-1 bg-white/10 hover:bg-white/20 rounded text-xs"
+                                >
+                                  Cancel
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            )}
           </div>
         )}
 
@@ -883,6 +1271,175 @@ export default function Dashboard() {
           </div>
         )}
 
+        {active === 'equipment' && (
+          <div>
+            <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
+              <div>
+                <h1 className="text-2xl font-bold">Gym Equipment</h1>
+                <p className="text-gray-400 text-sm mt-1">
+                  {isOwner
+                    ? 'Add, edit, or delete gym equipment. Changes sync live to the public Equipment page.'
+                    : 'Browse available equipment. Editing is restricted to the gym owner.'}
+                </p>
+              </div>
+              {isOwner ? (
+                <button
+                  type="button"
+                  onClick={openNewEquipment}
+                  className="px-4 py-2 bg-yellow-500 text-black font-semibold rounded text-sm flex items-center gap-2 hover:bg-yellow-400"
+                >
+                  <Plus className="w-4 h-4" />
+                  Add Equipment
+                </button>
+              ) : (
+                <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-gray-300">
+                  <Lock className="w-4 h-4 text-yellow-500" />
+                  View only — Only the owner can edit equipment
+                </div>
+              )}
+            </div>
+
+            {isOwner && editingEquipmentId !== null && (
+              <form
+                onSubmit={handleEquipmentSubmit}
+                className="mb-6 bg-white/5 border border-yellow-500/40 rounded-xl p-5 space-y-4"
+              >
+                <div className="flex items-center justify-between">
+                  <h2 className="font-bold text-lg">
+                    {editingEquipmentId === 'new' ? 'Add New Equipment' : 'Edit Equipment'}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setEditingEquipmentId(null)}
+                    className="text-gray-400 hover:text-white"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+                <div className="grid sm:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Name</label>
+                    <input
+                      required
+                      value={equipmentForm.name}
+                      onChange={e => setEquipmentForm({ ...equipmentForm, name: e.target.value })}
+                      placeholder="e.g. Cable Crossover"
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Category</label>
+                    <input
+                      required
+                      value={equipmentForm.cat}
+                      onChange={e => setEquipmentForm({ ...equipmentForm, cat: e.target.value })}
+                      placeholder="e.g. Strength"
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Level</label>
+                    <select
+                      value={equipmentForm.level}
+                      onChange={e => setEquipmentForm({ ...equipmentForm, level: e.target.value })}
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    >
+                      <option value="Beginner">Beginner</option>
+                      <option value="Intermediate">Intermediate</option>
+                      <option value="Advanced">Advanced</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Purpose</label>
+                    <input
+                      value={equipmentForm.purpose}
+                      onChange={e => setEquipmentForm({ ...equipmentForm, purpose: e.target.value })}
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Target Muscles</label>
+                    <input
+                      value={equipmentForm.muscles}
+                      onChange={e => setEquipmentForm({ ...equipmentForm, muscles: e.target.value })}
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">Image URL</label>
+                  <input
+                    value={equipmentForm.img}
+                    onChange={e => setEquipmentForm({ ...equipmentForm, img: e.target.value })}
+                    className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">Description</label>
+                  <textarea
+                    rows={2}
+                    value={equipmentForm.desc}
+                    onChange={e => setEquipmentForm({ ...equipmentForm, desc: e.target.value })}
+                    className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                  />
+                </div>
+                <div className="flex gap-3">
+                  <button
+                    type="submit"
+                    className="px-5 py-2 bg-yellow-500 text-black font-semibold rounded text-sm hover:bg-yellow-400"
+                  >
+                    {editingEquipmentId === 'new' ? 'Create Equipment' : 'Save Changes'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingEquipmentId(null)}
+                    className="px-5 py-2 border border-white/20 rounded text-sm"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {equipment.map(item => (
+                <div key={item.id} className="bg-white/5 rounded-xl overflow-hidden border border-white/10 flex flex-col">
+                  <img src={item.img} alt={item.name} className="w-full h-40 object-cover" />
+                  <div className="p-4 flex-1 flex flex-col">
+                    <h3 className="font-bold text-lg">{item.name}</h3>
+                    <p className="text-yellow-500 text-xs">{item.cat} • {item.level}</p>
+                    <p className="text-gray-300 text-sm mt-2 flex-1">{item.desc}</p>
+                    <p className="text-gray-400 text-xs mt-2">Purpose: {item.purpose || '—'}</p>
+                    <p className="text-gray-400 text-xs">Muscles: {item.muscles || '—'}</p>
+                    {isOwner && (
+                      <div className="mt-4 flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openEditEquipment(item)}
+                          className="flex-1 py-2 bg-white/10 hover:bg-white/20 rounded text-sm flex items-center justify-center gap-1.5"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteEquipment(item)}
+                          className="px-3 py-2 bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded text-sm"
+                          aria-label={`Delete ${item.name}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {active === 'sessions' && (
           <div>
             <h1 className="text-2xl font-bold mb-1">Sessions & Classes</h1>
@@ -890,12 +1447,13 @@ export default function Dashboard() {
             <div className="grid md:grid-cols-2 gap-4">
               {classes.map(c => {
                 const isBooked = bookedClassIds.includes(c.id)
+                const bookedCount = sessionBookings.filter(b => b.classId === c.id).length
                 return (
                   <div key={c.id} className="bg-white/5 p-5 rounded-xl border border-white/10">
                     <div className="flex justify-between items-start gap-2">
                       <h3 className="text-lg font-bold">{c.name}</h3>
                       <span className="text-xs px-2 py-0.5 rounded bg-white/10 text-yellow-500">
-                        {c.seats} seats
+                        {bookedCount}/{c.seats} booked
                       </span>
                     </div>
                     <p className="text-gray-400 text-sm mt-1">
@@ -904,7 +1462,11 @@ export default function Dashboard() {
                     <p className="text-gray-300 text-sm mt-2">{c.desc}</p>
                     <button
                       type="button"
-                      onClick={() => toggleClassBooking(c.id)}
+                      onClick={() => {
+                        const res = toggleClassBooking(c.id)
+                        if (res.ok) showMessage('ok', isBooked ? `Cancelled ${c.name}.` : `Booked ${c.name}!`)
+                        else showMessage('err', res.error || 'Could not update booking.')
+                      }}
                       className={`mt-4 px-4 py-2 rounded font-semibold text-sm ${
                         isBooked
                           ? 'bg-red-500/20 text-red-300 hover:bg-red-500/30'

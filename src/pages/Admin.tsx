@@ -3,7 +3,7 @@ import { Lock } from 'lucide-react'
 import { useGym } from '../context/GymContext'
 
 export default function Admin() {
-  const { user, isOwner, trainers, plans } = useGym()
+  const { user, isOwner, trainers, plans, equipment, trainerBookings, sessionBookings } = useGym()
 
   if (!isOwner) {
     return (
@@ -13,7 +13,7 @@ export default function Admin() {
         </div>
         <h1 className="text-2xl font-bold mb-2">Owner Access Required</h1>
         <p className="text-gray-400 text-sm mb-6">
-          Only the gym owner can access admin controls and edit trainer profiles or subscription plans.
+          Only the gym owner can access admin controls and edit trainer profiles, subscriptions, or equipment.
         </p>
         <Link
           to={user ? '/dashboard' : '/login'}
@@ -26,16 +26,17 @@ export default function Admin() {
   }
 
   const stats = [
-    { label: 'Total Customers', value: 4820 },
-    { label: 'Active Trainers', value: trainers.length },
+    { label: 'Trainer Bookings', value: trainerBookings.length },
+    { label: 'Session Bookings', value: sessionBookings.length },
+    { label: 'Trainers', value: trainers.length },
+    { label: 'Equipment Items', value: equipment.length },
     { label: 'Subscription Plans', value: plans.length },
-    { label: 'Revenue (₹)', value: '12.4L' },
   ]
 
   return (
     <div className="max-w-7xl mx-auto px-6 py-8">
       <h1 className="text-3xl font-bold mb-6">Owner Admin Dashboard</h1>
-      <div className="grid md:grid-cols-4 gap-4 mb-8">
+      <div className="grid sm:grid-cols-2 md:grid-cols-5 gap-4 mb-8">
         {stats.map(s => (
           <div key={s.label} className="bg-white/5 p-5 rounded-xl border border-white/10">
             <div className="text-gray-400 text-sm">{s.label}</div>
@@ -43,10 +44,17 @@ export default function Admin() {
           </div>
         ))}
       </div>
-      <div className="flex flex-wrap gap-3">
+
+      <div className="flex flex-wrap gap-3 mb-8">
+        <Link
+          to="/dashboard?tab=bookings"
+          className="px-5 py-2.5 bg-yellow-500 text-black font-semibold rounded text-sm"
+        >
+          View All Bookings
+        </Link>
         <Link
           to="/dashboard?tab=trainers"
-          className="px-5 py-2.5 bg-yellow-500 text-black font-semibold rounded text-sm"
+          className="px-5 py-2.5 border border-yellow-500/40 text-yellow-400 rounded text-sm"
         >
           Edit Trainer Profiles
         </Link>
@@ -56,6 +64,58 @@ export default function Admin() {
         >
           Edit Subscription Plans
         </Link>
+        <Link
+          to="/dashboard?tab=equipment"
+          className="px-5 py-2.5 border border-yellow-500/40 text-yellow-400 rounded text-sm"
+        >
+          Edit Equipment
+        </Link>
+      </div>
+
+      <div className="grid md:grid-cols-2 gap-6">
+        <div className="bg-white/5 p-5 rounded-xl border border-white/10">
+          <h2 className="font-bold text-lg mb-3">Recent Trainer Bookings</h2>
+          {trainerBookings.length === 0 ? (
+            <p className="text-gray-400 text-sm">No trainer bookings yet.</p>
+          ) : (
+            <ul className="space-y-2 text-sm">
+              {trainerBookings.map(b => (
+                <li key={b.id} className="flex justify-between gap-2 border-b border-white/10 pb-2 last:border-0">
+                  <div>
+                    <div className="font-medium">{b.memberName} <span className="text-gray-400 text-xs">({b.memberEmail})</span></div>
+                    <div className="text-yellow-500 text-xs">Trainer: {b.trainerName}</div>
+                  </div>
+                  <div className="text-right text-xs text-gray-400 shrink-0">
+                    <div>{b.preferredDate}</div>
+                    <div>{b.preferredTime}</div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="bg-white/5 p-5 rounded-xl border border-white/10">
+          <h2 className="font-bold text-lg mb-3">Recent Session Bookings</h2>
+          {sessionBookings.length === 0 ? (
+            <p className="text-gray-400 text-sm">No session bookings yet.</p>
+          ) : (
+            <ul className="space-y-2 text-sm">
+              {sessionBookings.map(b => (
+                <li key={b.id} className="flex justify-between gap-2 border-b border-white/10 pb-2 last:border-0">
+                  <div>
+                    <div className="font-medium">{b.memberName} <span className="text-gray-400 text-xs">({b.memberEmail})</span></div>
+                    <div className="text-yellow-500 text-xs">{b.className} • {b.trainerName}</div>
+                  </div>
+                  <div className="text-right text-xs text-gray-400 shrink-0">
+                    <div>{b.schedule}</div>
+                    <div>{b.bookedAt}</div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
     </div>
   )

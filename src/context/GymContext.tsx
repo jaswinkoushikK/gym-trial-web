@@ -1,6 +1,11 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { plans as defaultPlans, trainers as defaultTrainers } from '../data/mock'
+import {
+  classes as defaultClasses,
+  equipment as defaultEquipment,
+  plans as defaultPlans,
+  trainers as defaultTrainers,
+} from '../data/mock'
 
 export type UserRole = 'owner' | 'member'
 
@@ -32,6 +37,41 @@ export interface SubscriptionPlan {
   desc: string
   benefits: string[]
   popular?: boolean
+}
+
+export interface EquipmentItem {
+  id: number
+  name: string
+  cat: string
+  desc: string
+  img: string
+  purpose: string
+  muscles: string
+  level: string
+}
+
+export interface TrainerBooking {
+  id: number
+  trainerId: number
+  trainerName: string
+  memberName: string
+  memberEmail: string
+  preferredDate: string
+  preferredTime: string
+  notes?: string
+  bookedAt: string
+  status: 'Confirmed' | 'Cancelled'
+}
+
+export interface SessionBooking {
+  id: number
+  classId: number
+  className: string
+  trainerName: string
+  schedule: string
+  memberName: string
+  memberEmail: string
+  bookedAt: string
 }
 
 export interface AttendanceRecord {
@@ -67,13 +107,75 @@ const STORAGE_KEYS = {
   accounts: 'ironvault_accounts',
   trainers: 'ironvault_trainers',
   plans: 'ironvault_plans',
-  bookings: 'ironvault_bookings',
+  equipment: 'ironvault_equipment',
+  trainerBookings: 'ironvault_trainer_bookings',
+  sessionBookings: 'ironvault_session_bookings',
   attendance: 'ironvault_attendance',
   notifications: 'ironvault_notifications',
 } as const
 
 export const OWNER_EMAIL = (import.meta.env.VITE_OWNER_EMAIL || 'owner@ironvault.fit').toLowerCase()
 const OWNER_PASSWORD = import.meta.env.VITE_OWNER_PASSWORD || 'owner123'
+
+const defaultTrainerBookings: TrainerBooking[] = [
+  {
+    id: 1,
+    trainerId: 1,
+    trainerName: 'Vikram Rao',
+    memberName: 'Rahul Sharma',
+    memberEmail: 'rahul.s@example.com',
+    preferredDate: '2026-12-30',
+    preferredTime: '07:00',
+    notes: 'Powerlifting form check',
+    bookedAt: '2026-12-28',
+    status: 'Confirmed',
+  },
+  {
+    id: 2,
+    trainerId: 2,
+    trainerName: 'Priya Nair',
+    memberName: 'Ananya Patel',
+    memberEmail: 'ananya.p@example.com',
+    preferredDate: '2026-12-31',
+    preferredTime: '08:30',
+    notes: 'Mobility & recovery session',
+    bookedAt: '2026-12-28',
+    status: 'Confirmed',
+  },
+]
+
+const defaultSessionBookings: SessionBooking[] = [
+  {
+    id: 1,
+    classId: 3,
+    className: 'HIIT',
+    trainerName: 'Arjun Mehta',
+    schedule: 'Wed 18:00',
+    memberName: 'Karthik Reddy',
+    memberEmail: 'karthik.r@example.com',
+    bookedAt: '2026-12-27',
+  },
+  {
+    id: 2,
+    classId: 2,
+    className: 'Yoga',
+    trainerName: 'Priya Nair',
+    schedule: 'Tue 08:00',
+    memberName: 'Ananya Patel',
+    memberEmail: 'ananya.p@example.com',
+    bookedAt: '2026-12-28',
+  },
+  {
+    id: 3,
+    classId: 5,
+    className: 'Strength Training',
+    trainerName: 'Vikram Rao',
+    schedule: 'Fri 19:00',
+    memberName: 'Rahul Sharma',
+    memberEmail: 'rahul.s@example.com',
+    bookedAt: '2026-12-28',
+  },
+]
 
 const defaultAttendance: AttendanceRecord[] = [
   { date: '2026-12-27', time: '07:15 AM', activity: 'Strength Training' },
@@ -138,6 +240,9 @@ interface GymContextValue {
   isOwner: boolean
   trainers: Trainer[]
   plans: SubscriptionPlan[]
+  equipment: EquipmentItem[]
+  trainerBookings: TrainerBooking[]
+  sessionBookings: SessionBooking[]
   bookedClassIds: number[]
   attendance: AttendanceRecord[]
   notifications: NotificationItem[]
@@ -151,7 +256,19 @@ interface GymContextValue {
   addPlan: (plan: SubscriptionPlan) => ActionResult
   updatePlan: (id: string, patch: Partial<Omit<SubscriptionPlan, 'id'>>) => ActionResult
   deletePlan: (id: string) => ActionResult
-  toggleClassBooking: (classId: number) => void
+  addEquipment: (item: Omit<EquipmentItem, 'id'>) => ActionResult
+  updateEquipment: (id: number, patch: Partial<Omit<EquipmentItem, 'id'>>) => ActionResult
+  deleteEquipment: (id: number) => ActionResult
+  bookTrainer: (input: {
+    trainerId: number
+    preferredDate: string
+    preferredTime: string
+    notes?: string
+  }) => ActionResult
+  cancelTrainerBooking: (bookingId: number) => ActionResult
+  removeTrainerBooking: (bookingId: number) => ActionResult
+  toggleClassBooking: (classId: number) => ActionResult
+  removeSessionBooking: (bookingId: number) => ActionResult
   checkInToday: (activity?: string) => ActionResult
   markNotificationRead: (id: number) => void
   markAllNotificationsRead: () => void
@@ -167,8 +284,14 @@ export function GymProvider({ children }: { children: ReactNode }) {
   const [plans, setPlans] = useState<SubscriptionPlan[]>(() =>
     readJson<SubscriptionPlan[]>(STORAGE_KEYS.plans, defaultPlans),
   )
-  const [bookedClassIds, setBookedClassIds] = useState<number[]>(() =>
-    readJson<number[]>(STORAGE_KEYS.bookings, [2, 3]),
+  const [equipment, setEquipment] = useState<EquipmentItem[]>(() =>
+    readJson<EquipmentItem[]>(STORAGE_KEYS.equipment, defaultEquipment),
+  )
+  const [trainerBookings, setTrainerBookings] = useState<TrainerBooking[]>(() =>
+    readJson<TrainerBooking[]>(STORAGE_KEYS.trainerBookings, defaultTrainerBookings),
+  )
+  const [sessionBookings, setSessionBookings] = useState<SessionBooking[]>(() =>
+    readJson<SessionBooking[]>(STORAGE_KEYS.sessionBookings, defaultSessionBookings),
   )
   const [attendance, setAttendance] = useState<AttendanceRecord[]>(() =>
     readJson<AttendanceRecord[]>(STORAGE_KEYS.attendance, defaultAttendance),
@@ -178,6 +301,12 @@ export function GymProvider({ children }: { children: ReactNode }) {
   )
 
   const isOwner = user?.role === 'owner' && user.email.toLowerCase() === OWNER_EMAIL
+
+  const bookedClassIds = user
+    ? sessionBookings
+        .filter(b => b.memberEmail.toLowerCase() === user.email.toLowerCase())
+        .map(b => b.classId)
+    : []
 
   useEffect(() => {
     if (user) {
@@ -196,8 +325,16 @@ export function GymProvider({ children }: { children: ReactNode }) {
   }, [plans])
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.bookings, JSON.stringify(bookedClassIds))
-  }, [bookedClassIds])
+    localStorage.setItem(STORAGE_KEYS.equipment, JSON.stringify(equipment))
+  }, [equipment])
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.trainerBookings, JSON.stringify(trainerBookings))
+  }, [trainerBookings])
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.sessionBookings, JSON.stringify(sessionBookings))
+  }, [sessionBookings])
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.attendance, JSON.stringify(attendance))
@@ -319,7 +456,9 @@ export function GymProvider({ children }: { children: ReactNode }) {
           name: trainer.name.trim(),
           spec: trainer.spec.trim(),
           bio: trainer.bio.trim(),
-          img: trainer.img.trim() || 'https://images.unsplash.com/photo-1567013127542-490d757e51fc?w=400',
+          img:
+            trainer.img.trim() ||
+            'https://images.unsplash.com/photo-1567013127542-490d757e51fc?w=400',
         },
       ]
     })
@@ -419,10 +558,163 @@ export function GymProvider({ children }: { children: ReactNode }) {
     return { ok: true }
   }
 
-  const toggleClassBooking = (classId: number) => {
-    setBookedClassIds(prev =>
-      prev.includes(classId) ? prev.filter(id => id !== classId) : [...prev, classId],
+  const addEquipment = (item: Omit<EquipmentItem, 'id'>): ActionResult => {
+    const denied = requireOwner('equipment')
+    if (denied) return denied
+    if (!item.name.trim() || !item.cat.trim()) {
+      return { ok: false, error: 'Equipment name and category are required.' }
+    }
+    setEquipment(prev => {
+      const nextId = prev.reduce((max, e) => Math.max(max, e.id), 0) + 1
+      return [
+        ...prev,
+        {
+          ...item,
+          id: nextId,
+          name: item.name.trim(),
+          cat: item.cat.trim(),
+          desc: item.desc.trim(),
+          purpose: item.purpose.trim(),
+          muscles: item.muscles.trim(),
+          level: item.level.trim() || 'Beginner',
+          img:
+            item.img.trim() ||
+            'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=400',
+        },
+      ]
+    })
+    return { ok: true }
+  }
+
+  const updateEquipment = (
+    id: number,
+    patch: Partial<Omit<EquipmentItem, 'id'>>,
+  ): ActionResult => {
+    const denied = requireOwner('equipment')
+    if (denied) return denied
+    if (patch.name !== undefined && !patch.name.trim()) {
+      return { ok: false, error: 'Equipment name cannot be empty.' }
+    }
+    setEquipment(prev =>
+      prev.map(e =>
+        e.id === id
+          ? {
+              ...e,
+              ...patch,
+              name: patch.name !== undefined ? patch.name.trim() : e.name,
+              cat: patch.cat !== undefined ? patch.cat.trim() : e.cat,
+              desc: patch.desc !== undefined ? patch.desc.trim() : e.desc,
+              purpose: patch.purpose !== undefined ? patch.purpose.trim() : e.purpose,
+              muscles: patch.muscles !== undefined ? patch.muscles.trim() : e.muscles,
+              level: patch.level !== undefined ? patch.level.trim() : e.level,
+              img: patch.img !== undefined ? patch.img.trim() : e.img,
+            }
+          : e,
+      ),
     )
+    return { ok: true }
+  }
+
+  const deleteEquipment = (id: number): ActionResult => {
+    const denied = requireOwner('equipment')
+    if (denied) return denied
+    setEquipment(prev => prev.filter(e => e.id !== id))
+    return { ok: true }
+  }
+
+  const bookTrainer = (input: {
+    trainerId: number
+    preferredDate: string
+    preferredTime: string
+    notes?: string
+  }): ActionResult => {
+    if (!user) {
+      return { ok: false, error: 'Please log in to book a trainer.' }
+    }
+    const trainer = trainers.find(t => t.id === input.trainerId)
+    if (!trainer) return { ok: false, error: 'Trainer not found.' }
+    if (!input.preferredDate || !input.preferredTime) {
+      return { ok: false, error: 'Please choose a preferred date and time.' }
+    }
+    const bookedAt = new Date().toISOString().slice(0, 10)
+    setTrainerBookings(prev => {
+      const nextId = prev.reduce((max, b) => Math.max(max, b.id), 0) + 1
+      return [
+        {
+          id: nextId,
+          trainerId: trainer.id,
+          trainerName: trainer.name,
+          memberName: user.name,
+          memberEmail: user.email,
+          preferredDate: input.preferredDate,
+          preferredTime: input.preferredTime,
+          notes: input.notes?.trim() || '',
+          bookedAt,
+          status: 'Confirmed',
+        },
+        ...prev,
+      ]
+    })
+    return { ok: true }
+  }
+
+  const cancelTrainerBooking = (bookingId: number): ActionResult => {
+    if (!user) return { ok: false, error: 'Please log in first.' }
+    const booking = trainerBookings.find(b => b.id === bookingId)
+    if (!booking) return { ok: false, error: 'Booking not found.' }
+    if (!isOwner && booking.memberEmail.toLowerCase() !== user.email.toLowerCase()) {
+      return { ok: false, error: 'You can only cancel your own bookings.' }
+    }
+    setTrainerBookings(prev =>
+      prev.map(b => (b.id === bookingId ? { ...b, status: 'Cancelled' } : b)),
+    )
+    return { ok: true }
+  }
+
+  const removeTrainerBooking = (bookingId: number): ActionResult => {
+    const denied = requireOwner('trainer bookings')
+    if (denied) return denied
+    setTrainerBookings(prev => prev.filter(b => b.id !== bookingId))
+    return { ok: true }
+  }
+
+  const toggleClassBooking = (classId: number): ActionResult => {
+    if (!user) return { ok: false, error: 'Please log in to book a session.' }
+    const cls = defaultClasses.find(c => c.id === classId)
+    if (!cls) return { ok: false, error: 'Class not found.' }
+
+    const existing = sessionBookings.find(
+      b => b.classId === classId && b.memberEmail.toLowerCase() === user.email.toLowerCase(),
+    )
+    if (existing) {
+      setSessionBookings(prev => prev.filter(b => b.id !== existing.id))
+      return { ok: true }
+    }
+    const bookedAt = new Date().toISOString().slice(0, 10)
+    setSessionBookings(prev => {
+      const nextId = prev.reduce((max, b) => Math.max(max, b.id), 0) + 1
+      return [
+        {
+          id: nextId,
+          classId: cls.id,
+          className: cls.name,
+          trainerName: cls.trainer,
+          schedule: `${cls.date} ${cls.time}`,
+          memberName: user.name,
+          memberEmail: user.email,
+          bookedAt,
+        },
+        ...prev,
+      ]
+    })
+    return { ok: true }
+  }
+
+  const removeSessionBooking = (bookingId: number): ActionResult => {
+    const denied = requireOwner('session bookings')
+    if (denied) return denied
+    setSessionBookings(prev => prev.filter(b => b.id !== bookingId))
+    return { ok: true }
   }
 
   const checkInToday = (activity = 'Gym Floor Workout'): ActionResult => {
@@ -451,6 +743,9 @@ export function GymProvider({ children }: { children: ReactNode }) {
         isOwner,
         trainers,
         plans,
+        equipment,
+        trainerBookings,
+        sessionBookings,
         bookedClassIds,
         attendance,
         notifications,
@@ -464,7 +759,14 @@ export function GymProvider({ children }: { children: ReactNode }) {
         addPlan,
         updatePlan,
         deletePlan,
+        addEquipment,
+        updateEquipment,
+        deleteEquipment,
+        bookTrainer,
+        cancelTrainerBooking,
+        removeTrainerBooking,
         toggleClassBooking,
+        removeSessionBooking,
         checkInToday,
         markNotificationRead,
         markAllNotificationsRead,
