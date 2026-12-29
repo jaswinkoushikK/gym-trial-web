@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
+  AlertTriangle,
   Bell,
   Calendar,
   CheckCircle2,
@@ -80,6 +81,8 @@ const emptyEquipmentForm = {
   muscles: '',
   desc: '',
   img: 'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=400',
+  underMaintenance: false,
+  maintenanceNote: '',
 }
 
 export default function Dashboard() {
@@ -104,6 +107,7 @@ export default function Dashboard() {
     deletePlan,
     addEquipment,
     updateEquipment,
+    toggleEquipmentMaintenance,
     deleteEquipment,
     cancelTrainerBooking,
     removeTrainerBooking,
@@ -176,6 +180,7 @@ export default function Dashboard() {
 
   const unreadCount = notifications.filter(n => !n.read).length
   const bookedClasses = classes.filter(c => bookedClassIds.includes(c.id))
+  const maintenanceCount = equipment.filter(e => e.underMaintenance).length
 
   const visibleTrainerBookings = (isOwner
     ? trainerBookings
@@ -347,9 +352,25 @@ export default function Dashboard() {
       muscles: item.muscles,
       desc: item.desc,
       img: item.img,
+      underMaintenance: Boolean(item.underMaintenance),
+      maintenanceNote: item.maintenanceNote || '',
     })
     setEditingEquipmentId(item.id)
     setFeedback(null)
+  }
+
+  const handleToggleMaintenance = (item: EquipmentItem) => {
+    const res = toggleEquipmentMaintenance(item.id)
+    if (res.ok) {
+      showMessage(
+        'ok',
+        item.underMaintenance
+          ? `${item.name} is now marked Available on the website.`
+          : `${item.name} is now displayed as Under Maintenance on the website.`,
+      )
+    } else {
+      showMessage('err', res.error || 'Action denied.')
+    }
   }
 
   const handleEquipmentSubmit = (e: FormEvent) => {
@@ -504,6 +525,12 @@ export default function Dashboard() {
                   <div className="bg-white/5 p-5 rounded-xl border border-white/10">
                     <div className="text-gray-400 text-sm">Equipment Items</div>
                     <div className="text-2xl font-bold mt-1">{equipment.length}</div>
+                    {maintenanceCount > 0 && (
+                      <div className="text-xs text-amber-400 mt-1 flex items-center gap-1">
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                        {maintenanceCount} under maintenance
+                      </div>
+                    )}
                   </div>
                 </>
               ) : (
@@ -1385,6 +1412,37 @@ export default function Dashboard() {
                     className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
                   />
                 </div>
+                <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 space-y-3">
+                  <label className="flex items-center gap-2 text-sm text-amber-300 font-medium cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={equipmentForm.underMaintenance}
+                      onChange={e =>
+                        setEquipmentForm({
+                          ...equipmentForm,
+                          underMaintenance: e.target.checked,
+                          maintenanceNote: e.target.checked ? equipmentForm.maintenanceNote : '',
+                        })
+                      }
+                    />
+                    Mark as Under Maintenance (displayed on public Equipment page)
+                  </label>
+                  {equipmentForm.underMaintenance && (
+                    <div>
+                      <label className="block text-xs text-amber-200/80 mb-1">
+                        Maintenance Note (optional)
+                      </label>
+                      <input
+                        value={equipmentForm.maintenanceNote}
+                        onChange={e =>
+                          setEquipmentForm({ ...equipmentForm, maintenanceNote: e.target.value })
+                        }
+                        placeholder="e.g. Belt replacement — back in service Friday"
+                        className="w-full px-3 py-2 bg-black/40 rounded border border-amber-500/30 text-sm"
+                      />
+                    </div>
+                  )}
+                </div>
                 <div className="flex gap-3">
                   <button
                     type="submit"
@@ -1405,32 +1463,83 @@ export default function Dashboard() {
 
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {equipment.map(item => (
-                <div key={item.id} className="bg-white/5 rounded-xl overflow-hidden border border-white/10 flex flex-col">
-                  <img src={item.img} alt={item.name} className="w-full h-40 object-cover" />
+                <div
+                  key={item.id}
+                  className={`bg-white/5 rounded-xl overflow-hidden border flex flex-col ${
+                    item.underMaintenance ? 'border-amber-500/60' : 'border-white/10'
+                  }`}
+                >
+                  <div className="relative">
+                    <img
+                      src={item.img}
+                      alt={item.name}
+                      className={`w-full h-40 object-cover ${
+                        item.underMaintenance ? 'opacity-60 grayscale-[30%]' : ''
+                      }`}
+                    />
+                    {item.underMaintenance ? (
+                      <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500 text-black text-xs font-bold shadow">
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                        Under Maintenance
+                      </span>
+                    ) : (
+                      <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-green-500/90 text-black text-[11px] font-semibold">
+                        Available
+                      </span>
+                    )}
+                  </div>
                   <div className="p-4 flex-1 flex flex-col">
                     <h3 className="font-bold text-lg">{item.name}</h3>
                     <p className="text-yellow-500 text-xs">{item.cat} • {item.level}</p>
                     <p className="text-gray-300 text-sm mt-2 flex-1">{item.desc}</p>
+                    {item.underMaintenance && item.maintenanceNote && (
+                      <div className="mt-2 px-2.5 py-1.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs">
+                        {item.maintenanceNote}
+                      </div>
+                    )}
                     <p className="text-gray-400 text-xs mt-2">Purpose: {item.purpose || '—'}</p>
                     <p className="text-gray-400 text-xs">Muscles: {item.muscles || '—'}</p>
                     {isOwner && (
-                      <div className="mt-4 flex gap-2">
+                      <div className="mt-4 space-y-2">
                         <button
                           type="button"
-                          onClick={() => openEditEquipment(item)}
-                          className="flex-1 py-2 bg-white/10 hover:bg-white/20 rounded text-sm flex items-center justify-center gap-1.5"
+                          onClick={() => handleToggleMaintenance(item)}
+                          className={`w-full py-2 rounded text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                            item.underMaintenance
+                              ? 'bg-green-500/20 hover:bg-green-500/30 text-green-300 border border-green-500/30'
+                              : 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30'
+                          }`}
                         >
-                          <Pencil className="w-3.5 h-3.5" />
-                          Edit
+                          {item.underMaintenance ? (
+                            <>
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              Mark Available
+                            </>
+                          ) : (
+                            <>
+                              <AlertTriangle className="w-3.5 h-3.5" />
+                              Mark Under Maintenance
+                            </>
+                          )}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteEquipment(item)}
-                          className="px-3 py-2 bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded text-sm"
-                          aria-label={`Delete ${item.name}`}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openEditEquipment(item)}
+                            className="flex-1 py-2 bg-white/10 hover:bg-white/20 rounded text-sm flex items-center justify-center gap-1.5"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteEquipment(item)}
+                            className="px-3 py-2 bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded text-sm"
+                            aria-label={`Delete ${item.name}`}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>

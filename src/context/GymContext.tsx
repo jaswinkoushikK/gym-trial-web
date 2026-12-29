@@ -48,6 +48,8 @@ export interface EquipmentItem {
   purpose: string
   muscles: string
   level: string
+  underMaintenance?: boolean
+  maintenanceNote?: string
 }
 
 export interface TrainerBooking {
@@ -258,6 +260,7 @@ interface GymContextValue {
   deletePlan: (id: string) => ActionResult
   addEquipment: (item: Omit<EquipmentItem, 'id'>) => ActionResult
   updateEquipment: (id: number, patch: Partial<Omit<EquipmentItem, 'id'>>) => ActionResult
+  toggleEquipmentMaintenance: (id: number, note?: string) => ActionResult
   deleteEquipment: (id: number) => ActionResult
   bookTrainer: (input: {
     trainerId: number
@@ -580,6 +583,8 @@ export function GymProvider({ children }: { children: ReactNode }) {
           img:
             item.img.trim() ||
             'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=400',
+          underMaintenance: Boolean(item.underMaintenance),
+          maintenanceNote: item.maintenanceNote?.trim() || '',
         },
       ]
     })
@@ -608,9 +613,34 @@ export function GymProvider({ children }: { children: ReactNode }) {
               muscles: patch.muscles !== undefined ? patch.muscles.trim() : e.muscles,
               level: patch.level !== undefined ? patch.level.trim() : e.level,
               img: patch.img !== undefined ? patch.img.trim() : e.img,
+              underMaintenance:
+                patch.underMaintenance !== undefined
+                  ? Boolean(patch.underMaintenance)
+                  : Boolean(e.underMaintenance),
+              maintenanceNote:
+                patch.maintenanceNote !== undefined
+                  ? patch.maintenanceNote.trim()
+                  : e.maintenanceNote || '',
             }
           : e,
       ),
+    )
+    return { ok: true }
+  }
+
+  const toggleEquipmentMaintenance = (id: number, note?: string): ActionResult => {
+    const denied = requireOwner('equipment')
+    if (denied) return denied
+    setEquipment(prev =>
+      prev.map(e => {
+        if (e.id !== id) return e
+        const nextFlag = !e.underMaintenance
+        return {
+          ...e,
+          underMaintenance: nextFlag,
+          maintenanceNote: nextFlag ? (note !== undefined ? note.trim() : e.maintenanceNote || '') : '',
+        }
+      }),
     )
     return { ok: true }
   }
@@ -761,6 +791,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
         deletePlan,
         addEquipment,
         updateEquipment,
+        toggleEquipmentMaintenance,
         deleteEquipment,
         bookTrainer,
         cancelTrainerBooking,
