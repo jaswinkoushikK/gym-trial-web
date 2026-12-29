@@ -1,9 +1,22 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Lock } from 'lucide-react'
+import { CreditCard, Lock, UserX } from 'lucide-react'
 import { useGym } from '../context/GymContext'
 
 export default function Admin() {
-  const { user, isOwner, trainers, plans, equipment, trainerBookings, sessionBookings } = useGym()
+  const {
+    user,
+    isOwner,
+    trainers,
+    plans,
+    equipment,
+    members,
+    trainerBookings,
+    sessionBookings,
+    notifyPendingFees,
+    notifyAbsentMembers,
+  } = useGym()
+  const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
 
   if (!isOwner) {
     return (
@@ -26,6 +39,10 @@ export default function Admin() {
   }
 
   const maintenanceCount = equipment.filter(e => e.underMaintenance).length
+  const pendingFeeCount = members.filter(
+    m => m.feeStatus === 'Pending' || m.feeStatus === 'Overdue',
+  ).length
+  const absentCount = members.filter(m => m.daysAbsent >= 2).length
 
   const stats = [
     { label: 'Trainer Bookings', value: trainerBookings.length },
@@ -54,6 +71,36 @@ export default function Admin() {
       </div>
 
       <div className="flex flex-wrap gap-3 mb-8">
+        <button
+          type="button"
+          onClick={() => {
+            const res = notifyPendingFees()
+            setNotice(
+              res.ok
+                ? { type: 'ok', text: `Sent fee reminder notifications to ${res.count} member${res.count === 1 ? '' : 's'}.` }
+                : { type: 'err', text: res.error || 'Could not send fee notifications.' },
+            )
+          }}
+          className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-semibold rounded text-sm flex items-center gap-2"
+        >
+          <CreditCard className="w-4 h-4" />
+          Notify Fees ({pendingFeeCount})
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const res = notifyAbsentMembers()
+            setNotice(
+              res.ok
+                ? { type: 'ok', text: `Sent absence alerts to ${res.count} member${res.count === 1 ? '' : 's'} absent 2+ days.` }
+                : { type: 'err', text: res.error || 'Could not send absence alerts.' },
+            )
+          }}
+          className="px-5 py-2.5 bg-orange-500 hover:bg-orange-400 text-black font-semibold rounded text-sm flex items-center gap-2"
+        >
+          <UserX className="w-4 h-4" />
+          Notify Absent 2–3 Days ({absentCount})
+        </button>
         <Link
           to="/dashboard?tab=bookings"
           className="px-5 py-2.5 bg-yellow-500 text-black font-semibold rounded text-sm"
@@ -79,6 +126,21 @@ export default function Admin() {
           Edit Equipment
         </Link>
       </div>
+
+      {notice && (
+        <div
+          className={`mb-6 px-4 py-3 rounded-lg border text-sm flex items-center justify-between ${
+            notice.type === 'ok'
+              ? 'bg-green-500/10 border-green-500/30 text-green-300'
+              : 'bg-red-500/10 border-red-500/30 text-red-300'
+          }`}
+        >
+          <span>{notice.text}</span>
+          <Link to="/dashboard?tab=notifications" className="underline text-xs ml-3">
+            View Notifications
+          </Link>
+        </div>
+      )}
 
       <div className="grid md:grid-cols-2 gap-6">
         <div className="bg-white/5 p-5 rounded-xl border border-white/10">

@@ -82,12 +82,28 @@ export interface AttendanceRecord {
   activity: string
 }
 
+export interface GymMember {
+  id: number
+  name: string
+  email: string
+  mobile?: string
+  planName: string
+  feeDueDate: string
+  feeAmount: number
+  feeStatus: 'Paid' | 'Pending' | 'Overdue'
+  lastVisitDate: string
+  daysAbsent: number
+}
+
 export interface NotificationItem {
   id: number
   title: string
   message: string
   time: string
   read: boolean
+  category?: 'general' | 'fees' | 'absence'
+  recipientName?: string
+  recipientEmail?: string
 }
 
 export interface ActionResult {
@@ -114,6 +130,7 @@ const STORAGE_KEYS = {
   sessionBookings: 'ironvault_session_bookings',
   attendance: 'ironvault_attendance',
   notifications: 'ironvault_notifications',
+  members: 'ironvault_members',
 } as const
 
 export const OWNER_EMAIL = (import.meta.env.VITE_OWNER_EMAIL || 'owner@ironvault.fit').toLowerCase()
@@ -176,6 +193,57 @@ const defaultSessionBookings: SessionBooking[] = [
     memberName: 'Rahul Sharma',
     memberEmail: 'rahul.s@example.com',
     bookedAt: '2026-12-28',
+  },
+]
+
+const defaultMembers: GymMember[] = [
+  {
+    id: 1,
+    name: 'Rahul Sharma',
+    email: 'rahul.s@example.com',
+    mobile: '+91 98765 11101',
+    planName: 'PREMIUM',
+    feeDueDate: '2026-12-25',
+    feeAmount: 2999,
+    feeStatus: 'Overdue',
+    lastVisitDate: '2026-12-27',
+    daysAbsent: 2,
+  },
+  {
+    id: 2,
+    name: 'Ananya Patel',
+    email: 'ananya.p@example.com',
+    mobile: '+91 98765 22202',
+    planName: 'ELITE',
+    feeDueDate: '2027-01-10',
+    feeAmount: 5499,
+    feeStatus: 'Paid',
+    lastVisitDate: '2026-12-26',
+    daysAbsent: 3,
+  },
+  {
+    id: 3,
+    name: 'Karthik Reddy',
+    email: 'karthik.r@example.com',
+    mobile: '+91 98765 33303',
+    planName: 'BASIC',
+    feeDueDate: '2026-12-30',
+    feeAmount: 1499,
+    feeStatus: 'Pending',
+    lastVisitDate: '2026-12-29',
+    daysAbsent: 0,
+  },
+  {
+    id: 4,
+    name: 'Sneha Verma',
+    email: 'sneha.v@example.com',
+    mobile: '+91 98765 44404',
+    planName: 'PREMIUM',
+    feeDueDate: '2027-01-15',
+    feeAmount: 2999,
+    feeStatus: 'Paid',
+    lastVisitDate: '2026-12-27',
+    daysAbsent: 2,
   },
 ]
 
@@ -246,6 +314,7 @@ interface GymContextValue {
   trainerBookings: TrainerBooking[]
   sessionBookings: SessionBooking[]
   bookedClassIds: number[]
+  members: GymMember[]
   attendance: AttendanceRecord[]
   notifications: NotificationItem[]
   login: (email: string, password: string) => ActionResult & { user?: User }
@@ -275,6 +344,8 @@ interface GymContextValue {
   checkInToday: (activity?: string) => ActionResult
   markNotificationRead: (id: number) => void
   markAllNotificationsRead: () => void
+  notifyPendingFees: (memberEmail?: string) => ActionResult & { count?: number }
+  notifyAbsentMembers: (memberEmail?: string) => ActionResult & { count?: number }
 }
 
 const GymContext = createContext<GymContextValue | null>(null)
@@ -295,6 +366,9 @@ export function GymProvider({ children }: { children: ReactNode }) {
   )
   const [sessionBookings, setSessionBookings] = useState<SessionBooking[]>(() =>
     readJson<SessionBooking[]>(STORAGE_KEYS.sessionBookings, defaultSessionBookings),
+  )
+  const [members, setMembers] = useState<GymMember[]>(() =>
+    readJson<GymMember[]>(STORAGE_KEYS.members, defaultMembers),
   )
   const [attendance, setAttendance] = useState<AttendanceRecord[]>(() =>
     readJson<AttendanceRecord[]>(STORAGE_KEYS.attendance, defaultAttendance),
@@ -346,6 +420,10 @@ export function GymProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.notifications, JSON.stringify(notifications))
   }, [notifications])
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.members, JSON.stringify(members))
+  }, [members])
 
   const login = (emailInput: string, password: string): ActionResult & { user?: User } => {
     const email = emailInput.trim().toLowerCase()
@@ -419,6 +497,25 @@ export function GymProvider({ children }: { children: ReactNode }) {
       expiry: '2027-01-15',
     }
     setUser(newUser)
+    setMembers(prev => {
+      if (prev.some(m => m.email.toLowerCase() === email)) return prev
+      const nextId = prev.reduce((max, m) => Math.max(max, m.id), 0) + 1
+      return [
+        {
+          id: nextId,
+          name: newUser.name,
+          email: newUser.email,
+          mobile: newUser.mobile,
+          planName: 'PREMIUM',
+          feeDueDate: '2027-01-15',
+          feeAmount: 2999,
+          feeStatus: 'Pending',
+          lastVisitDate: new Date().toISOString().slice(0, 10),
+          daysAbsent: 0,
+        },
+        ...prev,
+      ]
+    })
     return { ok: true, user: newUser }
   }
 
@@ -766,6 +863,60 @@ export function GymProvider({ children }: { children: ReactNode }) {
     setNotifications(prev => prev.map(n => ({ ...n, read: true })))
   }
 
+  const notifyPendingFees = (memberEmail?: string): ActionResult & { count?: number } => {
+    const denied = requireOwner('member fee notifications')
+    if (denied) return denied
+    const targets = memberEmail
+      ? members.filter(m => m.email.toLowerCase() === memberEmail.toLowerCase())
+      : members.filter(m => m.feeStatus === 'Pending' || m.feeStatus === 'Overdue')
+    if (targets.length === 0) {
+      return { ok: false, error: 'No members currently have pending or overdue fees.' }
+    }
+    const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    setNotifications(prev => {
+      let nextId = prev.reduce((max, n) => Math.max(max, n.id), 0) + 1
+      const added: NotificationItem[] = targets.map(m => ({
+        id: nextId++,
+        title: `Fee Reminder — ${m.name}`,
+        message: `Your ${m.planName} membership fee of ₹${m.feeAmount} is ${m.feeStatus.toLowerCase()} (due ${m.feeDueDate}). Please complete payment to avoid interruption.`,
+        time: `Just now • ${nowTime}`,
+        read: false,
+        category: 'fees',
+        recipientName: m.name,
+        recipientEmail: m.email,
+      }))
+      return [...added, ...prev]
+    })
+    return { ok: true, count: targets.length }
+  }
+
+  const notifyAbsentMembers = (memberEmail?: string): ActionResult & { count?: number } => {
+    const denied = requireOwner('absence notifications')
+    if (denied) return denied
+    const targets = memberEmail
+      ? members.filter(m => m.email.toLowerCase() === memberEmail.toLowerCase())
+      : members.filter(m => m.daysAbsent >= 2)
+    if (targets.length === 0) {
+      return { ok: false, error: 'No members have been absent for 2 or more days.' }
+    }
+    const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    setNotifications(prev => {
+      let nextId = prev.reduce((max, n) => Math.max(max, n.id), 0) + 1
+      const added: NotificationItem[] = targets.map(m => ({
+        id: nextId++,
+        title: `Absence Alert (${m.daysAbsent} days) — ${m.name}`,
+        message: `We missed you at IRONVAULT! You have been absent for ${m.daysAbsent} day${m.daysAbsent === 1 ? '' : 's'} (last visit: ${m.lastVisitDate}). Let us know if you need help getting back on track!`,
+        time: `Just now • ${nowTime}`,
+        read: false,
+        category: 'absence',
+        recipientName: m.name,
+        recipientEmail: m.email,
+      }))
+      return [...added, ...prev]
+    })
+    return { ok: true, count: targets.length }
+  }
+
   return (
     <GymContext.Provider
       value={{
@@ -777,6 +928,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
         trainerBookings,
         sessionBookings,
         bookedClassIds,
+        members,
         attendance,
         notifications,
         login,
@@ -801,6 +953,8 @@ export function GymProvider({ children }: { children: ReactNode }) {
         checkInToday,
         markNotificationRead,
         markAllNotificationsRead,
+        notifyPendingFees,
+        notifyAbsentMembers,
       }}
     >
       {children}

@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   Trash2,
   User as UserIcon,
+  UserX,
   Users,
   Wrench,
   X,
@@ -95,6 +96,7 @@ export default function Dashboard() {
     trainerBookings,
     sessionBookings,
     bookedClassIds,
+    members,
     attendance,
     notifications,
     logout,
@@ -116,6 +118,8 @@ export default function Dashboard() {
     checkInToday,
     markNotificationRead,
     markAllNotificationsRead,
+    notifyPendingFees,
+    notifyAbsentMembers,
   } = useGym()
 
   const nav = useNavigate()
@@ -178,9 +182,46 @@ export default function Dashboard() {
     return Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)))
   })()
 
-  const unreadCount = notifications.filter(n => !n.read).length
+  const visibleNotifications = isOwner
+    ? notifications
+    : notifications.filter(
+        n => !n.recipientEmail || n.recipientEmail.toLowerCase() === user.email.toLowerCase(),
+      )
+  const unreadCount = visibleNotifications.filter(n => !n.read).length
   const bookedClasses = classes.filter(c => bookedClassIds.includes(c.id))
   const maintenanceCount = equipment.filter(e => e.underMaintenance).length
+  const pendingFeeMembers = members.filter(
+    m => m.feeStatus === 'Pending' || m.feeStatus === 'Overdue',
+  )
+  const absentMembers = members.filter(m => m.daysAbsent >= 2)
+
+  const handleNotifyFees = (memberEmail?: string, memberName?: string) => {
+    const res = notifyPendingFees(memberEmail)
+    if (res.ok) {
+      showMessage(
+        'ok',
+        memberName
+          ? `Fee reminder notification sent to ${memberName}.`
+          : `Sent fee reminder notifications to ${res.count} member${res.count === 1 ? '' : 's'}.`,
+      )
+    } else {
+      showMessage('err', res.error || 'Could not send fee notifications.')
+    }
+  }
+
+  const handleNotifyAbsent = (memberEmail?: string, memberName?: string) => {
+    const res = notifyAbsentMembers(memberEmail)
+    if (res.ok) {
+      showMessage(
+        'ok',
+        memberName
+          ? `Absence follow-up notification sent to ${memberName}.`
+          : `Sent absence alert notifications to ${res.count} member${res.count === 1 ? '' : 's'} absent 2+ days.`,
+      )
+    } else {
+      showMessage('err', res.error || 'Could not send absence notifications.')
+    }
+  }
 
   const visibleTrainerBookings = (isOwner
     ? trainerBookings
@@ -655,6 +696,107 @@ export default function Dashboard() {
                 </div>
               </div>
             </div>
+
+            {isOwner && (
+              <div className="mt-6 bg-white/5 p-5 rounded-xl border border-white/10">
+                <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
+                  <div>
+                    <h3 className="font-bold text-lg">Member Alerts & Notifications</h3>
+                    <p className="text-xs text-gray-400 mt-0.5">
+                      Send reminders for pending/overdue fees or check in on members absent 2–3+ days.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleNotifyFees()}
+                      className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-black font-semibold rounded text-sm flex items-center gap-2 transition-colors"
+                    >
+                      <CreditCard className="w-4 h-4" />
+                      Notify Fees ({pendingFeeMembers.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleNotifyAbsent()}
+                      className="px-4 py-2 bg-orange-500 hover:bg-orange-400 text-black font-semibold rounded text-sm flex items-center gap-2 transition-colors"
+                    >
+                      <UserX className="w-4 h-4" />
+                      Notify Absent 2–3 Days ({absentMembers.length})
+                    </button>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm text-left">
+                    <thead className="bg-white/5 text-gray-400">
+                      <tr>
+                        <th className="px-4 py-2.5">Member</th>
+                        <th className="px-4 py-2.5">Plan / Fee</th>
+                        <th className="px-4 py-2.5">Fee Status</th>
+                        <th className="px-4 py-2.5">Absence</th>
+                        <th className="px-4 py-2.5 text-right">Send Alert</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/10">
+                      {members.map(m => (
+                        <tr key={m.id}>
+                          <td className="px-4 py-3">
+                            <div className="font-medium">{m.name}</div>
+                            <div className="text-xs text-gray-400">{m.email}</div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <div>{m.planName} — ₹{m.feeAmount}</div>
+                            <div className="text-xs text-gray-400">Due {m.feeDueDate}</div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <span
+                              className={`px-2 py-0.5 rounded text-xs font-medium ${
+                                m.feeStatus === 'Paid'
+                                  ? 'bg-green-500/20 text-green-300'
+                                  : m.feeStatus === 'Pending'
+                                    ? 'bg-amber-500/20 text-amber-300'
+                                    : 'bg-red-500/20 text-red-300'
+                              }`}
+                            >
+                              {m.feeStatus}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3">
+                            {m.daysAbsent >= 2 ? (
+                              <span className="px-2 py-0.5 rounded text-xs font-medium bg-orange-500/20 text-orange-300">
+                                {m.daysAbsent} days absent
+                              </span>
+                            ) : (
+                              <span className="text-xs text-gray-400">
+                                Active ({m.lastVisitDate})
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            <div className="inline-flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleNotifyFees(m.email, m.name)}
+                                className="px-2.5 py-1 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 rounded text-xs"
+                              >
+                                Fees
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleNotifyAbsent(m.email, m.name)}
+                                className="px-2.5 py-1 bg-orange-500/20 hover:bg-orange-500/30 text-orange-300 border border-orange-500/30 rounded text-xs"
+                              >
+                                Absent
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -1679,33 +1821,76 @@ export default function Dashboard() {
                   {unreadCount} unread notification{unreadCount === 1 ? '' : 's'}
                 </p>
               </div>
-              {unreadCount > 0 && (
-                <button
-                  type="button"
-                  onClick={markAllNotificationsRead}
-                  className="px-4 py-2 border border-white/20 hover:border-yellow-500 rounded text-sm"
-                >
-                  Mark all as read
-                </button>
-              )}
+              <div className="flex flex-wrap gap-2">
+                {isOwner && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleNotifyFees()}
+                      className="px-3.5 py-2 bg-amber-500 hover:bg-amber-400 text-black font-semibold rounded text-sm flex items-center gap-1.5"
+                    >
+                      <CreditCard className="w-4 h-4" />
+                      Notify Fees ({pendingFeeMembers.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleNotifyAbsent()}
+                      className="px-3.5 py-2 bg-orange-500 hover:bg-orange-400 text-black font-semibold rounded text-sm flex items-center gap-1.5"
+                    >
+                      <UserX className="w-4 h-4" />
+                      Notify Absent 2–3 Days ({absentMembers.length})
+                    </button>
+                  </>
+                )}
+                {unreadCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={markAllNotificationsRead}
+                    className="px-4 py-2 border border-white/20 hover:border-yellow-500 rounded text-sm"
+                  >
+                    Mark all as read
+                  </button>
+                )}
+              </div>
             </div>
             <div className="space-y-3">
-              {notifications.map(n => (
+              {visibleNotifications.map(n => (
                 <div
                   key={n.id}
                   className={`p-4 rounded-xl border flex items-start justify-between gap-4 ${
-                    n.read
-                      ? 'bg-white/5 border-white/10'
-                      : 'bg-yellow-500/10 border-yellow-500/40'
+                    n.category === 'fees'
+                      ? n.read
+                        ? 'bg-white/5 border-amber-500/20'
+                        : 'bg-amber-500/10 border-amber-500/40'
+                      : n.category === 'absence'
+                        ? n.read
+                          ? 'bg-white/5 border-orange-500/20'
+                          : 'bg-orange-500/10 border-orange-500/40'
+                        : n.read
+                          ? 'bg-white/5 border-white/10'
+                          : 'bg-yellow-500/10 border-yellow-500/40'
                   }`}
                 >
                   <div>
-                    <div className="font-semibold flex items-center gap-2">
+                    <div className="font-semibold flex flex-wrap items-center gap-2">
                       {n.title}
+                      {n.category === 'fees' && (
+                        <span className="text-[10px] uppercase px-2 py-0.5 rounded bg-amber-500 text-black font-bold">
+                          Fees
+                        </span>
+                      )}
+                      {n.category === 'absence' && (
+                        <span className="text-[10px] uppercase px-2 py-0.5 rounded bg-orange-500 text-black font-bold">
+                          Absence
+                        </span>
+                      )}
                       {!n.read && <span className="w-2 h-2 rounded-full bg-yellow-500" />}
                     </div>
                     <p className="text-sm text-gray-300 mt-1">{n.message}</p>
-                    <p className="text-xs text-gray-400 mt-2">{n.time}</p>
+                    <p className="text-xs text-gray-400 mt-2">
+                      {n.time}
+                      {n.recipientEmail && isOwner ? ` • To: ${n.recipientEmail}` : ''}
+                    </p>
                   </div>
                   {!n.read && (
                     <button
