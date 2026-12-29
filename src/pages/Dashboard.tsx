@@ -542,12 +542,36 @@ export default function Dashboard() {
 
         {active === 'overview' && (
           <div>
-            <h1 className="text-3xl font-bold mb-2">Welcome, {user.name}</h1>
-            <p className="text-gray-400 mb-6">
-              {isOwner
-                ? 'Owner Portal active — view all trainer & session bookings and edit trainers, subscriptions, and equipment.'
-                : 'Your membership is active.'}
-            </p>
+            <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
+              <div>
+                <h1 className="text-3xl font-bold mb-1">Welcome, {user.name}</h1>
+                <p className="text-gray-400">
+                  {isOwner
+                    ? 'Owner Portal active — view all trainer & session bookings and edit trainers, subscriptions, and equipment.'
+                    : 'Your membership is active.'}
+                </p>
+              </div>
+              {isOwner && (
+                <div className="flex flex-wrap gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleNotifyFees()}
+                    className="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-semibold rounded text-sm flex items-center gap-2 transition-colors shadow"
+                  >
+                    <CreditCard className="w-4 h-4" />
+                    Notify Fees ({pendingFeeMembers.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleNotifyAbsent()}
+                    className="px-4 py-2.5 bg-orange-500 hover:bg-orange-400 text-black font-semibold rounded text-sm flex items-center gap-2 transition-colors shadow"
+                  >
+                    <UserX className="w-4 h-4" />
+                    Notify Absent 2–3 Days ({absentMembers.length})
+                  </button>
+                </div>
+              )}
+            </div>
             <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {isOwner ? (
                 <>
