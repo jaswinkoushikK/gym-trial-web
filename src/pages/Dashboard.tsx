@@ -26,7 +26,12 @@ import {
 } from 'lucide-react'
 import { classes } from '../data/mock'
 import { useGym } from '../context/GymContext'
-import type { EquipmentItem, SubscriptionPlan, Trainer } from '../context/GymContext'
+import type {
+  EquipmentItem,
+  SubscriptionPlan,
+  Trainer,
+  TrainerAttendanceStatus,
+} from '../context/GymContext'
 
 type SectionId =
   | 'overview'
@@ -98,6 +103,7 @@ export default function Dashboard() {
     bookedClassIds,
     members,
     attendance,
+    trainerAttendance,
     notifications,
     logout,
     updateProfile,
@@ -116,6 +122,8 @@ export default function Dashboard() {
     toggleClassBooking,
     removeSessionBooking,
     checkInToday,
+    markTrainerAttendance,
+    markAllTrainersPresent,
     markNotificationRead,
     markAllNotificationsRead,
     notifyPendingFees,
@@ -138,6 +146,7 @@ export default function Dashboard() {
     gender: user?.gender || '',
   })
   const [nowMs] = useState(() => Date.now())
+  const [attendanceDate, setAttendanceDate] = useState(() => new Date().toISOString().slice(0, 10))
 
   const [editingTrainerId, setEditingTrainerId] = useState<number | 'new' | null>(null)
   const [trainerForm, setTrainerForm] = useState(emptyTrainerForm)
@@ -442,6 +451,18 @@ export default function Dashboard() {
     }
   }
 
+  const handleMarkTrainer = (trainerId: number, trainerName: string, status: TrainerAttendanceStatus) => {
+    const res = markTrainerAttendance(trainerId, attendanceDate, status)
+    if (res.ok) showMessage('ok', `Marked ${trainerName} as ${status} for ${attendanceDate}.`)
+    else showMessage('err', res.error || 'Could not mark trainer attendance.')
+  }
+
+  const handleMarkAllTrainersPresent = () => {
+    const res = markAllTrainersPresent(attendanceDate)
+    if (res.ok) showMessage('ok', `Marked all trainers as Present for ${attendanceDate}.`)
+    else showMessage('err', res.error || 'Could not mark trainer attendance.')
+  }
+
   const handleCheckIn = () => {
     const res = checkInToday()
     if (res.ok) showMessage('ok', 'Checked in for today!')
@@ -555,19 +576,19 @@ export default function Dashboard() {
                 <div className="flex flex-wrap gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => handleNotifyFees()}
-                    className="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-semibold rounded text-sm flex items-center gap-2 transition-colors shadow"
-                  >
-                    <CreditCard className="w-4 h-4" />
-                    Notify Fees ({pendingFeeMembers.length})
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => handleNotifyAbsent()}
                     className="px-4 py-2.5 bg-orange-500 hover:bg-orange-400 text-black font-semibold rounded text-sm flex items-center gap-2 transition-colors shadow"
                   >
                     <UserX className="w-4 h-4" />
-                    Notify Absent 2–3 Days ({absentMembers.length})
+                    Send Attendance Alerts ({absentMembers.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleNotifyFees()}
+                    className="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-semibold rounded text-sm flex items-center gap-2 transition-colors shadow"
+                  >
+                    <CreditCard className="w-4 h-4" />
+                    Send Fees Alerts ({pendingFeeMembers.length})
                   </button>
                 </div>
               )}
@@ -733,19 +754,19 @@ export default function Dashboard() {
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={() => handleNotifyFees()}
-                      className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-black font-semibold rounded text-sm flex items-center gap-2 transition-colors"
-                    >
-                      <CreditCard className="w-4 h-4" />
-                      Notify Fees ({pendingFeeMembers.length})
-                    </button>
-                    <button
-                      type="button"
                       onClick={() => handleNotifyAbsent()}
                       className="px-4 py-2 bg-orange-500 hover:bg-orange-400 text-black font-semibold rounded text-sm flex items-center gap-2 transition-colors"
                     >
                       <UserX className="w-4 h-4" />
-                      Notify Absent 2–3 Days ({absentMembers.length})
+                      Send Attendance Alerts ({absentMembers.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleNotifyFees()}
+                      className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-black font-semibold rounded text-sm flex items-center gap-2 transition-colors"
+                    >
+                      <CreditCard className="w-4 h-4" />
+                      Send Fees Alerts ({pendingFeeMembers.length})
                     </button>
                   </div>
                 </div>
@@ -1152,14 +1173,24 @@ export default function Dashboard() {
                 </p>
               </div>
               {isOwner ? (
-                <button
-                  type="button"
-                  onClick={openNewTrainer}
-                  className="px-4 py-2 bg-yellow-500 text-black font-semibold rounded text-sm flex items-center gap-2 hover:bg-yellow-400"
-                >
-                  <Plus className="w-4 h-4" />
-                  Add Trainer
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => selectTab('attendance')}
+                    className="px-4 py-2 border border-yellow-500/40 text-yellow-400 hover:bg-yellow-500/10 rounded text-sm font-semibold flex items-center gap-2"
+                  >
+                    <Calendar className="w-4 h-4" />
+                    Mark Trainer Attendance
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openNewTrainer}
+                    className="px-4 py-2 bg-yellow-500 text-black font-semibold rounded text-sm flex items-center gap-2 hover:bg-yellow-400"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Add Trainer
+                  </button>
+                </div>
               ) : (
                 <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-gray-300">
                   <Lock className="w-4 h-4 text-yellow-500" />
@@ -1759,41 +1790,266 @@ export default function Dashboard() {
 
         {active === 'attendance' && (
           <div>
-            <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-              <div>
-                <h1 className="text-2xl font-bold">Attendance</h1>
-                <p className="text-gray-400 text-sm mt-1">
-                  Total check-ins recorded: {attendance.length}
-                </p>
+            {isOwner ? (
+              <div className="space-y-6">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <h1 className="text-2xl font-bold">Trainer Attendance & Customer Alerts</h1>
+                    <p className="text-gray-400 text-sm mt-1">
+                      Mark daily attendance for trainers and send customer attendance or fees alerts.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleNotifyAbsent()}
+                      className="px-4 py-2 bg-orange-500 hover:bg-orange-400 text-black font-semibold rounded text-sm flex items-center gap-2"
+                    >
+                      <UserX className="w-4 h-4" />
+                      Send Attendance Alerts ({absentMembers.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleNotifyFees()}
+                      className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-black font-semibold rounded text-sm flex items-center gap-2"
+                    >
+                      <CreditCard className="w-4 h-4" />
+                      Send Fees Alerts ({pendingFeeMembers.length})
+                    </button>
+                  </div>
+                </div>
+
+                {(() => {
+                  const dateRecords = trainerAttendance.filter(r => r.date === attendanceDate)
+                  const getStatus = (trainerId: number) =>
+                    dateRecords.find(r => r.trainerId === trainerId)?.status
+                  const presentCount = trainers.filter(t => getStatus(t.id) === 'Present').length
+                  const absentTrainerCount = trainers.filter(t => getStatus(t.id) === 'Absent').length
+                  const halfDayCount = trainers.filter(t => getStatus(t.id) === 'Half Day').length
+                  const leaveCount = trainers.filter(t => getStatus(t.id) === 'Leave').length
+                  const unmarkedCount = trainers.filter(t => !getStatus(t.id)).length
+                  const statuses: TrainerAttendanceStatus[] = ['Present', 'Absent', 'Half Day', 'Leave']
+
+                  return (
+                    <>
+                      <div className="bg-white/5 rounded-xl border border-white/10 p-5">
+                        <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
+                          <div className="flex flex-wrap items-center gap-3">
+                            <label className="text-sm text-gray-300 font-medium">Select Date:</label>
+                            <input
+                              type="date"
+                              value={attendanceDate}
+                              onChange={e => setAttendanceDate(e.target.value)}
+                              className="px-3 py-1.5 bg-black/40 border border-white/15 rounded text-sm"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleMarkAllTrainersPresent}
+                            className="px-4 py-2 bg-green-500 hover:bg-green-400 text-black font-semibold rounded text-sm flex items-center gap-1.5"
+                          >
+                            <CheckCircle2 className="w-4 h-4" />
+                            Mark All Present
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2 mb-5 text-xs font-medium">
+                          <span className="px-2.5 py-1 rounded bg-green-500/15 text-green-300 border border-green-500/30">
+                            Present: {presentCount}
+                          </span>
+                          <span className="px-2.5 py-1 rounded bg-red-500/15 text-red-300 border border-red-500/30">
+                            Absent: {absentTrainerCount}
+                          </span>
+                          <span className="px-2.5 py-1 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                            Half Day: {halfDayCount}
+                          </span>
+                          <span className="px-2.5 py-1 rounded bg-blue-500/15 text-blue-300 border border-blue-500/30">
+                            Leave: {leaveCount}
+                          </span>
+                          <span className="px-2.5 py-1 rounded bg-white/10 text-gray-300">
+                            Unmarked: {unmarkedCount}
+                          </span>
+                        </div>
+
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-sm text-left">
+                            <thead className="bg-white/5 text-gray-400">
+                              <tr>
+                                <th className="px-4 py-3">Trainer</th>
+                                <th className="px-4 py-3">Status ({attendanceDate})</th>
+                                <th className="px-4 py-3 text-right">Mark Attendance</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-white/10">
+                              {trainers.map(t => {
+                                const current = getStatus(t.id)
+                                return (
+                                  <tr key={t.id}>
+                                    <td className="px-4 py-3">
+                                      <div className="flex items-center gap-3">
+                                        <img
+                                          src={t.img}
+                                          alt={t.name}
+                                          className="w-9 h-9 rounded-full object-cover border border-white/10"
+                                        />
+                                        <div>
+                                          <div className="font-semibold">{t.name}</div>
+                                          <div className="text-xs text-yellow-500">{t.spec}</div>
+                                        </div>
+                                      </div>
+                                    </td>
+                                    <td className="px-4 py-3">
+                                      {current ? (
+                                        <span
+                                          className={`px-2.5 py-0.5 rounded text-xs font-semibold ${
+                                            current === 'Present'
+                                              ? 'bg-green-500/20 text-green-300'
+                                              : current === 'Absent'
+                                                ? 'bg-red-500/20 text-red-300'
+                                                : current === 'Half Day'
+                                                  ? 'bg-amber-500/20 text-amber-300'
+                                                  : 'bg-blue-500/20 text-blue-300'
+                                          }`}
+                                        >
+                                          {current}
+                                        </span>
+                                      ) : (
+                                        <span className="text-xs text-gray-500">Not marked</span>
+                                      )}
+                                    </td>
+                                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                                      <div className="inline-flex flex-wrap justify-end gap-1.5">
+                                        {statuses.map(st => {
+                                          const activeBtn = current === st
+                                          const style =
+                                            st === 'Present'
+                                              ? activeBtn
+                                                ? 'bg-green-500 text-black font-semibold'
+                                                : 'bg-green-500/15 text-green-300 hover:bg-green-500/30 border border-green-500/30'
+                                              : st === 'Absent'
+                                                ? activeBtn
+                                                  ? 'bg-red-500 text-black font-semibold'
+                                                  : 'bg-red-500/15 text-red-300 hover:bg-red-500/30 border border-red-500/30'
+                                                : st === 'Half Day'
+                                                  ? activeBtn
+                                                    ? 'bg-amber-500 text-black font-semibold'
+                                                    : 'bg-amber-500/15 text-amber-300 hover:bg-amber-500/30 border border-amber-500/30'
+                                                  : activeBtn
+                                                    ? 'bg-blue-500 text-black font-semibold'
+                                                    : 'bg-blue-500/15 text-blue-300 hover:bg-blue-500/30 border border-blue-500/30'
+                                          return (
+                                            <button
+                                              key={st}
+                                              type="button"
+                                              onClick={() => handleMarkTrainer(t.id, t.name, st)}
+                                              className={`px-2.5 py-1 rounded text-xs transition-colors ${style}`}
+                                            >
+                                              {st}
+                                            </button>
+                                          )
+                                        })}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                )
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+
+                      <div className="bg-white/5 rounded-xl border border-white/10 overflow-hidden">
+                        <div className="px-4 py-3 border-b border-white/10 font-bold text-sm">
+                          Trainer Attendance History
+                        </div>
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-sm text-left">
+                            <thead className="bg-white/5 text-gray-400">
+                              <tr>
+                                <th className="px-4 py-2.5">Date</th>
+                                <th className="px-4 py-2.5">Trainer</th>
+                                <th className="px-4 py-2.5">Status</th>
+                                <th className="px-4 py-2.5">Marked At</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-white/10">
+                              {trainerAttendance.length === 0 ? (
+                                <tr>
+                                  <td colSpan={4} className="px-4 py-4 text-gray-400 text-center">
+                                    No trainer attendance records yet.
+                                  </td>
+                                </tr>
+                              ) : (
+                                trainerAttendance.slice(0, 20).map((rec, i) => (
+                                  <tr key={`${rec.trainerId}-${rec.date}-${i}`}>
+                                    <td className="px-4 py-2.5">{rec.date}</td>
+                                    <td className="px-4 py-2.5 font-medium">{rec.trainerName}</td>
+                                    <td className="px-4 py-2.5">
+                                      <span
+                                        className={`px-2 py-0.5 rounded text-xs font-medium ${
+                                          rec.status === 'Present'
+                                            ? 'bg-green-500/20 text-green-300'
+                                            : rec.status === 'Absent'
+                                              ? 'bg-red-500/20 text-red-300'
+                                              : rec.status === 'Half Day'
+                                                ? 'bg-amber-500/20 text-amber-300'
+                                                : 'bg-blue-500/20 text-blue-300'
+                                        }`}
+                                      >
+                                        {rec.status}
+                                      </span>
+                                    </td>
+                                    <td className="px-4 py-2.5 text-gray-400">{rec.markedAt}</td>
+                                  </tr>
+                                ))
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </>
+                  )
+                })()}
               </div>
-              <button
-                type="button"
-                onClick={handleCheckIn}
-                className="px-4 py-2 bg-yellow-500 text-black font-semibold rounded text-sm hover:bg-yellow-400"
-              >
-                Check In Today
-              </button>
-            </div>
-            <div className="bg-white/5 rounded-xl border border-white/10 overflow-hidden">
-              <table className="w-full text-sm text-left">
-                <thead className="bg-white/5 text-gray-400">
-                  <tr>
-                    <th className="px-4 py-3">Date</th>
-                    <th className="px-4 py-3">Time</th>
-                    <th className="px-4 py-3">Activity</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/10">
-                  {attendance.map((rec, i) => (
-                    <tr key={`${rec.date}-${i}`}>
-                      <td className="px-4 py-3">{rec.date}</td>
-                      <td className="px-4 py-3 text-gray-300">{rec.time}</td>
-                      <td className="px-4 py-3 text-yellow-500">{rec.activity}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            ) : (
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+                  <div>
+                    <h1 className="text-2xl font-bold">Attendance</h1>
+                    <p className="text-gray-400 text-sm mt-1">
+                      Total check-ins recorded: {attendance.length}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCheckIn}
+                    className="px-4 py-2 bg-yellow-500 text-black font-semibold rounded text-sm hover:bg-yellow-400"
+                  >
+                    Check In Today
+                  </button>
+                </div>
+                <div className="bg-white/5 rounded-xl border border-white/10 overflow-hidden">
+                  <table className="w-full text-sm text-left">
+                    <thead className="bg-white/5 text-gray-400">
+                      <tr>
+                        <th className="px-4 py-3">Date</th>
+                        <th className="px-4 py-3">Time</th>
+                        <th className="px-4 py-3">Activity</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/10">
+                      {attendance.map((rec, i) => (
+                        <tr key={`${rec.date}-${i}`}>
+                          <td className="px-4 py-3">{rec.date}</td>
+                          <td className="px-4 py-3 text-gray-300">{rec.time}</td>
+                          <td className="px-4 py-3 text-yellow-500">{rec.activity}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -1850,19 +2106,19 @@ export default function Dashboard() {
                   <>
                     <button
                       type="button"
-                      onClick={() => handleNotifyFees()}
-                      className="px-3.5 py-2 bg-amber-500 hover:bg-amber-400 text-black font-semibold rounded text-sm flex items-center gap-1.5"
-                    >
-                      <CreditCard className="w-4 h-4" />
-                      Notify Fees ({pendingFeeMembers.length})
-                    </button>
-                    <button
-                      type="button"
                       onClick={() => handleNotifyAbsent()}
                       className="px-3.5 py-2 bg-orange-500 hover:bg-orange-400 text-black font-semibold rounded text-sm flex items-center gap-1.5"
                     >
                       <UserX className="w-4 h-4" />
-                      Notify Absent 2–3 Days ({absentMembers.length})
+                      Send Attendance Alerts ({absentMembers.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleNotifyFees()}
+                      className="px-3.5 py-2 bg-amber-500 hover:bg-amber-400 text-black font-semibold rounded text-sm flex items-center gap-1.5"
+                    >
+                      <CreditCard className="w-4 h-4" />
+                      Send Fees Alerts ({pendingFeeMembers.length})
                     </button>
                   </>
                 )}

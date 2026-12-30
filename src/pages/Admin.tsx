@@ -74,33 +74,39 @@ export default function Admin() {
         <button
           type="button"
           onClick={() => {
-            const res = notifyPendingFees()
-            setNotice(
-              res.ok
-                ? { type: 'ok', text: `Sent fee reminder notifications to ${res.count} member${res.count === 1 ? '' : 's'}.` }
-                : { type: 'err', text: res.error || 'Could not send fee notifications.' },
-            )
-          }}
-          className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-semibold rounded text-sm flex items-center gap-2"
-        >
-          <CreditCard className="w-4 h-4" />
-          Notify Fees ({pendingFeeCount})
-        </button>
-        <button
-          type="button"
-          onClick={() => {
             const res = notifyAbsentMembers()
             setNotice(
               res.ok
-                ? { type: 'ok', text: `Sent absence alerts to ${res.count} member${res.count === 1 ? '' : 's'} absent 2+ days.` }
-                : { type: 'err', text: res.error || 'Could not send absence alerts.' },
+                ? { type: 'ok', text: `Sent customer attendance alerts to ${res.count} member${res.count === 1 ? '' : 's'} absent 2+ days.` }
+                : { type: 'err', text: res.error || 'Could not send attendance alerts.' },
             )
           }}
           className="px-5 py-2.5 bg-orange-500 hover:bg-orange-400 text-black font-semibold rounded text-sm flex items-center gap-2"
         >
           <UserX className="w-4 h-4" />
-          Notify Absent 2–3 Days ({absentCount})
+          Send Attendance Alerts ({absentCount})
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            const res = notifyPendingFees()
+            setNotice(
+              res.ok
+                ? { type: 'ok', text: `Sent customer fees alerts to ${res.count} member${res.count === 1 ? '' : 's'}.` }
+                : { type: 'err', text: res.error || 'Could not send fees alerts.' },
+            )
+          }}
+          className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-semibold rounded text-sm flex items-center gap-2"
+        >
+          <CreditCard className="w-4 h-4" />
+          Send Fees Alerts ({pendingFeeCount})
+        </button>
+        <Link
+          to="/dashboard?tab=attendance"
+          className="px-5 py-2.5 border border-yellow-500/40 text-yellow-400 rounded text-sm"
+        >
+          Mark Trainer Attendance
+        </Link>
         <Link
           to="/dashboard?tab=bookings"
           className="px-5 py-2.5 bg-yellow-500 text-black font-semibold rounded text-sm"

@@ -82,6 +82,16 @@ export interface AttendanceRecord {
   activity: string
 }
 
+export type TrainerAttendanceStatus = 'Present' | 'Absent' | 'Half Day' | 'Leave'
+
+export interface TrainerAttendanceRecord {
+  trainerId: number
+  trainerName: string
+  date: string
+  status: TrainerAttendanceStatus
+  markedAt: string
+}
+
 export interface GymMember {
   id: number
   name: string
@@ -129,6 +139,7 @@ const STORAGE_KEYS = {
   trainerBookings: 'ironvault_trainer_bookings',
   sessionBookings: 'ironvault_session_bookings',
   attendance: 'ironvault_attendance',
+  trainerAttendance: 'ironvault_trainer_attendance',
   notifications: 'ironvault_notifications',
   members: 'ironvault_members',
 } as const
@@ -247,6 +258,13 @@ const defaultMembers: GymMember[] = [
   },
 ]
 
+const defaultTrainerAttendance: TrainerAttendanceRecord[] = [
+  { trainerId: 1, trainerName: 'Vikram Rao', date: '2026-12-29', status: 'Present', markedAt: '06:55 AM' },
+  { trainerId: 2, trainerName: 'Priya Nair', date: '2026-12-29', status: 'Present', markedAt: '07:10 AM' },
+  { trainerId: 3, trainerName: 'Arjun Mehta', date: '2026-12-29', status: 'Absent', markedAt: '09:00 AM' },
+  { trainerId: 4, trainerName: 'Neha Kapoor', date: '2026-12-29', status: 'Half Day', markedAt: '12:30 PM' },
+]
+
 const defaultAttendance: AttendanceRecord[] = [
   { date: '2026-12-27', time: '07:15 AM', activity: 'Strength Training' },
   { date: '2026-12-25', time: '08:00 AM', activity: 'Yoga Class' },
@@ -316,6 +334,7 @@ interface GymContextValue {
   bookedClassIds: number[]
   members: GymMember[]
   attendance: AttendanceRecord[]
+  trainerAttendance: TrainerAttendanceRecord[]
   notifications: NotificationItem[]
   login: (email: string, password: string) => ActionResult & { user?: User }
   signup: (data: Omit<StoredAccount, 'password'> & { password: string }) => ActionResult & { user?: User }
@@ -342,6 +361,12 @@ interface GymContextValue {
   toggleClassBooking: (classId: number) => ActionResult
   removeSessionBooking: (bookingId: number) => ActionResult
   checkInToday: (activity?: string) => ActionResult
+  markTrainerAttendance: (
+    trainerId: number,
+    date: string,
+    status: TrainerAttendanceStatus,
+  ) => ActionResult
+  markAllTrainersPresent: (date: string) => ActionResult
   markNotificationRead: (id: number) => void
   markAllNotificationsRead: () => void
   notifyPendingFees: (memberEmail?: string) => ActionResult & { count?: number }
@@ -372,6 +397,9 @@ export function GymProvider({ children }: { children: ReactNode }) {
   )
   const [attendance, setAttendance] = useState<AttendanceRecord[]>(() =>
     readJson<AttendanceRecord[]>(STORAGE_KEYS.attendance, defaultAttendance),
+  )
+  const [trainerAttendance, setTrainerAttendance] = useState<TrainerAttendanceRecord[]>(() =>
+    readJson<TrainerAttendanceRecord[]>(STORAGE_KEYS.trainerAttendance, defaultTrainerAttendance),
   )
   const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
     readJson<NotificationItem[]>(STORAGE_KEYS.notifications, defaultNotifications),
@@ -416,6 +444,10 @@ export function GymProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.attendance, JSON.stringify(attendance))
   }, [attendance])
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.trainerAttendance, JSON.stringify(trainerAttendance))
+  }, [trainerAttendance])
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.notifications, JSON.stringify(notifications))
@@ -855,6 +887,43 @@ export function GymProvider({ children }: { children: ReactNode }) {
     return { ok: true }
   }
 
+  const markTrainerAttendance = (
+    trainerId: number,
+    date: string,
+    status: TrainerAttendanceStatus,
+  ): ActionResult => {
+    const denied = requireOwner('trainer attendance')
+    if (denied) return denied
+    const trainer = trainers.find(t => t.id === trainerId)
+    if (!trainer) return { ok: false, error: 'Trainer not found.' }
+    if (!date) return { ok: false, error: 'Please select a valid date.' }
+    const markedAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    setTrainerAttendance(prev => {
+      const rest = prev.filter(r => !(r.trainerId === trainerId && r.date === date))
+      return [{ trainerId, trainerName: trainer.name, date, status, markedAt }, ...rest]
+    })
+    return { ok: true }
+  }
+
+  const markAllTrainersPresent = (date: string): ActionResult => {
+    const denied = requireOwner('trainer attendance')
+    if (denied) return denied
+    if (!date) return { ok: false, error: 'Please select a valid date.' }
+    const markedAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    setTrainerAttendance(prev => {
+      const rest = prev.filter(r => r.date !== date)
+      const added: TrainerAttendanceRecord[] = trainers.map(t => ({
+        trainerId: t.id,
+        trainerName: t.name,
+        date,
+        status: 'Present',
+        markedAt,
+      }))
+      return [...added, ...rest]
+    })
+    return { ok: true }
+  }
+
   const markNotificationRead = (id: number) => {
     setNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: true } : n)))
   }
@@ -930,6 +999,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
         bookedClassIds,
         members,
         attendance,
+        trainerAttendance,
         notifications,
         login,
         signup,
@@ -951,6 +1021,8 @@ export function GymProvider({ children }: { children: ReactNode }) {
         toggleClassBooking,
         removeSessionBooking,
         checkInToday,
+        markTrainerAttendance,
+        markAllTrainersPresent,
         markNotificationRead,
         markAllNotificationsRead,
         notifyPendingFees,
