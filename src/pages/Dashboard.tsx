@@ -780,7 +780,7 @@ export default function Dashboard() {
     if (res.ok) {
       showMessage(
         'ok',
-        `Request sent for "${plan.name}". Its private sessions in the Sessions tab will unlock once approved by the owner.`,
+        `Request sent for "${plan.name}" + FREE Custom Diet Plan! Owner has been notified to approve both. Once approved, you can book your PT sessions and create your own diet plan.`,
       )
     } else {
       showMessage('err', res.error || 'Could not request Personal Trainer plan.')
@@ -2913,6 +2913,10 @@ export default function Dashboard() {
                         • {plan.sessionCount} sessions • {plan.durationDays} days
                       </span>
                     </div>
+                    <div className="mb-3 px-3 py-2 rounded-lg bg-gradient-to-r from-green-500/20 to-emerald-500/10 border border-green-400/50 text-green-300 text-xs font-bold flex items-center gap-2 shadow-sm">
+                      <Utensils className="w-4 h-4 shrink-0 text-green-400" />
+                      <span>FREE Custom Diet Plan Included!</span>
+                    </div>
                     <p className="text-sm text-gray-300 mb-4">{plan.desc}</p>
 
                     <ul className="space-y-1.5 text-xs text-gray-200 mb-4">
@@ -3038,21 +3042,41 @@ export default function Dashboard() {
                         </div>
                       </div>
                     ) : unlocked ? (
-                      <button
-                        type="button"
-                        onClick={() => selectTab('sessions')}
-                        className="mt-auto w-full py-2.5 bg-green-500/20 hover:bg-green-500/30 text-green-300 border border-green-500/30 font-semibold rounded text-sm"
-                      >
-                        Go to Unlocked Sessions →
-                      </button>
+                      <div className="mt-auto space-y-2">
+                        <button
+                          type="button"
+                          onClick={() => selectTab('sessions')}
+                          className="w-full py-2.5 bg-green-500/20 hover:bg-green-500/30 text-green-300 border border-green-500/30 font-semibold rounded text-sm"
+                        >
+                          Go to Unlocked Sessions →
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => selectTab('diet')}
+                          className="w-full py-2 bg-yellow-500 hover:bg-yellow-400 text-black font-semibold rounded text-sm flex items-center justify-center gap-1.5"
+                        >
+                          <Utensils className="w-4 h-4" />
+                          Create Your Free Custom Diet Plan →
+                        </button>
+                      </div>
                     ) : status === 'Pending' ? (
-                      <button
-                        type="button"
-                        disabled
-                        className="mt-auto w-full py-2.5 bg-amber-500/20 border border-amber-500/30 text-amber-300 font-semibold rounded text-sm cursor-not-allowed"
-                      >
-                        Pending Owner Approval...
-                      </button>
+                      <div className="mt-auto space-y-2">
+                        <button
+                          type="button"
+                          disabled
+                          className="w-full py-2.5 bg-amber-500/20 border border-amber-500/30 text-amber-300 font-semibold rounded text-sm cursor-not-allowed"
+                        >
+                          Pending Owner Approval...
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => selectTab('diet')}
+                          className="w-full py-2 bg-green-500/15 hover:bg-green-500/25 text-green-300 border border-green-500/35 font-semibold rounded text-xs flex items-center justify-center gap-1.5"
+                        >
+                          <Unlock className="w-3.5 h-3.5" />
+                          Unlock Custom Diet Plan (Pending Approval) →
+                        </button>
+                      </div>
                     ) : (
                       <button
                         type="button"

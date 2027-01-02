@@ -2334,6 +2334,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
       return { ok: false, error: 'Your Personal Trainer request is already pending owner approval.' }
     }
     const purchasedAt = new Date().toISOString().slice(0, 10)
+    const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     const tempId = Date.now()
     const nextPurchase: PtPurchase = {
       id: tempId,
@@ -2353,6 +2354,44 @@ export function GymProvider({ children }: { children: ReactNode }) {
         p => !(p.ptPlanId === ptPlanId && p.memberEmail.toLowerCase() === user.email.toLowerCase()),
       ),
     ])
+
+    // Auto-create a paired FREE Custom Diet Plan approval request if not already approved/pending
+    const existingDiet = dietPlanPurchases.find(
+      p => p.dietPlanId === null && p.memberEmail.toLowerCase() === user.email.toLowerCase(),
+    )
+    const tempDietId = tempId + 1
+    const shouldCreateDietRequest = !existingDiet || existingDiet.status === 'Rejected'
+    if (shouldCreateDietRequest) {
+      const nextDietPurchase: DietPlanPurchase = {
+        id: tempDietId,
+        dietPlanId: null,
+        dietPlanName: 'Custom Personalized Diet Plan (FREE with PT)',
+        pricePaid: 0,
+        memberName: user.name,
+        memberEmail: user.email,
+        purchasedAt,
+        status: 'Pending',
+      }
+      setDietPlanPurchases(prev => [
+        nextDietPurchase,
+        ...prev.filter(
+          p => !(p.dietPlanId === null && p.memberEmail.toLowerCase() === user.email.toLowerCase()),
+        ),
+      ])
+    }
+
+    // Notify the owner about both PT Membership + Free Custom Diet Plan approval
+    const ownerNotif: NotificationItem = {
+      id: tempId + 2,
+      title: `Approval Needed: PT + Free Custom Diet — ${user.name}`,
+      message: `${user.name} (${user.email}) purchased "${plan.name}" (₹${plan.price}). Please approve both their Personal Trainer membership and FREE Custom Diet Plan.`,
+      time: `Just now • ${nowTime}`,
+      read: false,
+      category: 'general',
+      recipientName: 'Gym Owner',
+      recipientEmail: OWNER_EMAIL,
+    }
+    setNotifications(prev => [ownerNotif, ...prev])
 
     if (supabase) {
       supabase
@@ -2380,6 +2419,52 @@ export function GymProvider({ children }: { children: ReactNode }) {
             )
           }
         })
+
+      if (shouldCreateDietRequest) {
+        supabase
+          .from('diet_plan_purchases')
+          .insert({
+            diet_plan_id: null,
+            diet_plan_name: 'Custom Personalized Diet Plan (FREE with PT)',
+            price_paid: 0,
+            member_name: user.name,
+            member_email: user.email,
+            purchased_at: purchasedAt,
+            status: 'Pending',
+          })
+          .select('id')
+          .single()
+          .then(({ data, error }) => {
+            syncError('requestPtPlan paired diet', error)
+            if (data?.id) {
+              setDietPlanPurchases(prev =>
+                prev.map(p => (p.id === tempDietId ? { ...p, id: Number(data.id) } : p)),
+              )
+            }
+          })
+      }
+
+      supabase
+        .from('notifications')
+        .insert({
+          title: ownerNotif.title,
+          message: ownerNotif.message,
+          time_label: ownerNotif.time,
+          is_read: false,
+          category: 'general',
+          recipient_name: 'Gym Owner',
+          recipient_email: OWNER_EMAIL,
+        })
+        .select('id')
+        .single()
+        .then(({ data, error }) => {
+          syncError('requestPtPlan notification', error)
+          if (data?.id) {
+            setNotifications(prev =>
+              prev.map(n => (n.id === ownerNotif.id ? { ...n, id: Number(data.id) } : n)),
+            )
+          }
+        })
     }
     return { ok: true }
   }
@@ -2390,6 +2475,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
   ): ActionResult => {
     const denied = requireOwner('personal trainer approvals')
     if (denied) return denied
+    const target = ptPurchases.find(p => p.id === purchaseId)
     setPtPurchases(prev => prev.map(p => (p.id === purchaseId ? { ...p, status } : p)))
     if (supabase) {
       supabase
@@ -2397,6 +2483,29 @@ export function GymProvider({ children }: { children: ReactNode }) {
         .update({ status })
         .eq('id', purchaseId)
         .then(({ error }) => syncError('updatePtPurchaseStatus', error))
+    }
+
+    // Automatically sync paired Free Custom Diet Plan status when owner approves/locks PT
+    if (target) {
+      const memberEmailLower = target.memberEmail.toLowerCase()
+      const pairedDiet = dietPlanPurchases.find(
+        p =>
+          p.dietPlanId === null &&
+          p.pricePaid === 0 &&
+          p.memberEmail.toLowerCase() === memberEmailLower,
+      )
+      if (pairedDiet) {
+        setDietPlanPurchases(prev =>
+          prev.map(p => (p.id === pairedDiet.id ? { ...p, status } : p)),
+        )
+        if (supabase) {
+          supabase
+            .from('diet_plan_purchases')
+            .update({ status })
+            .eq('id', pairedDiet.id)
+            .then(({ error }) => syncError('sync paired diet status', error))
+        }
+      }
     }
     return { ok: true }
   }
