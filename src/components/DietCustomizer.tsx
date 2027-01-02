@@ -18,6 +18,21 @@ interface CustomizerProfile {
 }
 
 const STORAGE_KEY = 'ironvault_diet_customizer_profile'
+const CUSTOM_META_KEY = 'ironvault_custom_diet_meta'
+
+interface CustomDietMeta {
+  name: string
+  badge: string
+  durationDays: number
+  desc: string
+}
+
+const defaultCustomMeta: CustomDietMeta = {
+  name: 'Personalized Diet Plan Customizer',
+  badge: 'Custom Plan',
+  durationDays: 30,
+  desc: 'Enter your height, weight, age, activity level, goal, and food preference to calculate calories, macros, and a custom daily meal plan.',
+}
 
 const ACTIVITY_FACTORS: Record<ActivityLevel, { label: string; mult: number }> = {
   sedentary: { label: 'Sedentary (desk job, little exercise)', mult: 1.2 },
@@ -99,8 +114,18 @@ export default function DietCustomizer({
   const unlocked = isOwner || status === 'Approved'
   const detailsLocked = !isOwner && (status === 'Pending' || status === 'Approved')
   const [priceDraft, setPriceDraft] = useState(String(price))
-  const [editingPrice, setEditingPrice] = useState(false)
+  const [editingPlan, setEditingPlan] = useState(false)
   const [showConfirm, setShowConfirm] = useState(false)
+  const [meta, setMeta] = useState<CustomDietMeta>(() => {
+    try {
+      const saved = localStorage.getItem(CUSTOM_META_KEY)
+      if (saved) return { ...defaultCustomMeta, ...(JSON.parse(saved) as Partial<CustomDietMeta>) }
+    } catch {
+      // ignore storage errors
+    }
+    return defaultCustomMeta
+  })
+  const [metaDraft, setMetaDraft] = useState<CustomDietMeta>(meta)
   const storageKey = userEmail ? `${STORAGE_KEY}_${userEmail.toLowerCase()}` : STORAGE_KEY
   const [profile, setProfile] = useState<CustomizerProfile>(() => {
     try {
@@ -122,7 +147,7 @@ export default function DietCustomizer({
 
   useEffect(() => {
     try {
-      localStorage.setItem(storageKey, JSON.stringify(profile))
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(profile))
     } catch {
       // ignore storage errors
     }
@@ -151,84 +176,154 @@ export default function DietCustomizer({
   return (
     <div className="bg-white/5 rounded-xl border border-yellow-500/30 p-6 space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+        <div className="flex-1 min-w-0">
           <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-yellow-500/20 text-yellow-400 font-semibold">
-            Custom Plan
+            {meta.badge}
           </span>
           <h2 className="text-xl font-bold flex items-center gap-2 mt-2">
-            <Sparkles className="w-5 h-5 text-yellow-500" />
-            Personalized Diet Plan Customizer
+            <Sparkles className="w-5 h-5 text-yellow-500 shrink-0" />
+            {meta.name}
           </h2>
-          <p className="text-gray-400 text-sm mt-1">
-            Enter your height, weight, age, activity level, goal, and food preference to calculate calories, macros, and a custom daily meal plan.
-          </p>
+          <p className="text-gray-400 text-sm mt-1">{meta.desc}</p>
           <div className="flex flex-wrap items-baseline gap-2 mt-3">
             <span className="text-3xl font-bold text-yellow-500">₹{price}</span>
-            <span className="text-xs text-gray-400">• 30 days • Tailored macros & meals</span>
-            {isOwner && !editingPrice && (
-              <button
-                type="button"
-                onClick={() => {
-                  setPriceDraft(String(price))
-                  setEditingPrice(true)
-                }}
-                className="ml-2 text-xs text-yellow-400 underline"
-              >
-                Edit Price
-              </button>
-            )}
-            {isOwner && editingPrice && (
-              <span className="inline-flex items-center gap-1.5 ml-2">
-                <input
-                  type="number"
-                  min={1}
-                  value={priceDraft}
-                  onChange={e => setPriceDraft(e.target.value)}
-                  className="w-24 px-2 py-1 bg-black/50 border border-yellow-500/40 rounded text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    onUpdatePrice(Number(priceDraft))
-                    setEditingPrice(false)
-                  }}
-                  className="px-2 py-1 bg-yellow-500 text-black font-semibold rounded text-xs"
-                >
-                  Save
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditingPrice(false)}
-                  className="px-2 py-1 border border-white/20 rounded text-xs text-gray-300"
-                >
-                  Cancel
-                </button>
-              </span>
-            )}
+            <span className="text-xs text-gray-400">
+              • {meta.durationDays} days • Tailored macros & meals
+            </span>
           </div>
         </div>
-        {isOwner ? (
-          <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded bg-green-500/20 text-green-300 font-semibold border border-green-500/30">
-            <Unlock className="w-3.5 h-3.5" />
-            Owner Full Access
-          </span>
-        ) : status === 'Approved' ? (
-          <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded bg-green-500/20 text-green-300 font-semibold border border-green-500/30">
-            <Unlock className="w-3.5 h-3.5" />
-            Approved & Unlocked
-          </span>
-        ) : status === 'Pending' ? (
-          <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded bg-amber-500/20 text-amber-300 font-semibold border border-amber-500/30">
-            <Clock className="w-3.5 h-3.5" />
-            Pending Owner Approval
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded bg-white/10 text-gray-300 font-semibold border border-white/15">
-            <Lock className="w-3.5 h-3.5 text-yellow-500" />
-            Locked — Requires Owner Approval
-          </span>
-        )}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {isOwner && (
+            <button
+              type="button"
+              onClick={() => {
+                setMetaDraft(meta)
+                setPriceDraft(String(price))
+                setEditingPlan(prev => !prev)
+              }}
+              className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-gray-100 rounded text-xs font-semibold border border-white/15"
+            >
+              {editingPlan ? 'Close Editor' : 'Edit Custom Plan'}
+            </button>
+          )}
+          {isOwner ? (
+            <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded bg-green-500/20 text-green-300 font-semibold border border-green-500/30">
+              <Unlock className="w-3.5 h-3.5" />
+              Owner Full Access
+            </span>
+          ) : status === 'Approved' ? (
+            <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded bg-green-500/20 text-green-300 font-semibold border border-green-500/30">
+              <Unlock className="w-3.5 h-3.5" />
+              Approved & Unlocked
+            </span>
+          ) : status === 'Pending' ? (
+            <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded bg-amber-500/20 text-amber-300 font-semibold border border-amber-500/30">
+              <Clock className="w-3.5 h-3.5" />
+              Pending Owner Approval
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded bg-white/10 text-gray-300 font-semibold border border-white/15">
+              <Lock className="w-3.5 h-3.5 text-yellow-500" />
+              Locked — Requires Owner Approval
+            </span>
+          )}
+        </div>
       </div>
+
+      {isOwner && editingPlan && (
+        <form
+          onSubmit={e => {
+            e.preventDefault()
+            const nextMeta: CustomDietMeta = {
+              name: metaDraft.name.trim() || defaultCustomMeta.name,
+              badge: metaDraft.badge.trim() || defaultCustomMeta.badge,
+              durationDays: Math.max(1, Number(metaDraft.durationDays) || 30),
+              desc: metaDraft.desc.trim() || defaultCustomMeta.desc,
+            }
+            setMeta(nextMeta)
+            try {
+              localStorage.setItem(CUSTOM_META_KEY, JSON.stringify(nextMeta))
+            } catch {
+              // ignore storage errors
+            }
+            const nextPrice = Math.max(1, Math.round(Number(priceDraft) || price))
+            onUpdatePrice(nextPrice)
+            setEditingPlan(false)
+          }}
+          className="bg-black/40 border border-yellow-500/40 rounded-xl p-4 space-y-3"
+        >
+          <div className="font-semibold text-sm text-yellow-400">
+            Edit Custom Diet Plan Details
+          </div>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="lg:col-span-2">
+              <label className="block text-xs text-gray-400 mb-1">Plan Name</label>
+              <input
+                required
+                value={metaDraft.name}
+                onChange={e => setMetaDraft({ ...metaDraft, name: e.target.value })}
+                className="w-full px-3 py-2 bg-black/50 border border-white/15 rounded text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-gray-400 mb-1">Badge Label</label>
+              <input
+                value={metaDraft.badge}
+                onChange={e => setMetaDraft({ ...metaDraft, badge: e.target.value })}
+                className="w-full px-3 py-2 bg-black/50 border border-white/15 rounded text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-gray-400 mb-1">Price (₹)</label>
+              <input
+                required
+                type="number"
+                min={1}
+                value={priceDraft}
+                onChange={e => setPriceDraft(e.target.value)}
+                className="w-full px-3 py-2 bg-black/50 border border-white/15 rounded text-sm"
+              />
+            </div>
+          </div>
+          <div className="grid sm:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-xs text-gray-400 mb-1">Duration (days)</label>
+              <input
+                type="number"
+                min={1}
+                value={metaDraft.durationDays}
+                onChange={e =>
+                  setMetaDraft({ ...metaDraft, durationDays: Math.max(1, Number(e.target.value) || 1) })
+                }
+                className="w-full px-3 py-2 bg-black/50 border border-white/15 rounded text-sm"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <label className="block text-xs text-gray-400 mb-1">Description</label>
+              <input
+                value={metaDraft.desc}
+                onChange={e => setMetaDraft({ ...metaDraft, desc: e.target.value })}
+                className="w-full px-3 py-2 bg-black/50 border border-white/15 rounded text-sm"
+              />
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              className="px-4 py-2 bg-yellow-500 hover:bg-yellow-400 text-black font-semibold rounded text-xs"
+            >
+              Save Changes
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditingPlan(false)}
+              className="px-4 py-2 border border-white/20 rounded text-xs text-gray-300"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
 
       {detailsLocked && (
         <div className="px-4 py-2.5 rounded-lg bg-white/5 border border-white/15 text-xs text-gray-300 flex items-center gap-2">
