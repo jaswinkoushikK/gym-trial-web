@@ -1478,9 +1478,18 @@ export default function Dashboard() {
                 {isOwner ? (
                   <div className="space-y-6">
                     {classes.map(cls => {
+                      const isPtCls = Boolean(cls.isPersonalTraining)
+                      const paidPtMembers = isPtCls
+                        ? ptPurchases.filter(
+                            p =>
+                              p.status === 'Approved' &&
+                              p.pricePaid > 0 &&
+                              (cls.ptPlanId ? p.ptPlanId === cls.ptPlanId : true),
+                          )
+                        : []
                       const clsBookings = sessionBookings.filter(b => b.classId === cls.id)
                       const query = bookingSearch.trim().toLowerCase()
-                      const filledCount = clsBookings.length
+                      const filledCount = isPtCls ? paidPtMembers.length : clsBookings.length
                       const emptyCount = Math.max(0, cls.seats - filledCount)
                       const fillPct = cls.seats > 0 ? Math.min(100, Math.round((filledCount / cls.seats) * 100)) : 0
                       const totalSlots = Math.max(cls.seats, filledCount)
@@ -1492,6 +1501,11 @@ export default function Dashboard() {
                         !query ||
                         cls.name.toLowerCase().includes(query) ||
                         cls.trainer.toLowerCase().includes(query) ||
+                        paidPtMembers.some(
+                          p =>
+                            p.memberName.toLowerCase().includes(query) ||
+                            p.memberEmail.toLowerCase().includes(query),
+                        ) ||
                         clsBookings.some(
                           b =>
                             b.memberName.toLowerCase().includes(query) ||
@@ -1502,24 +1516,36 @@ export default function Dashboard() {
                       return (
                         <div
                           key={cls.id}
-                          className="bg-white/5 rounded-xl border border-white/10 overflow-hidden"
+                          className={`bg-white/5 rounded-xl border overflow-hidden ${
+                            isPtCls ? 'border-green-500/35' : 'border-white/10'
+                          }`}
                         >
                           <div className="p-4 border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
                             <div>
-                              <h3 className="text-lg font-bold text-yellow-500">{cls.name}</h3>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h3 className="text-lg font-bold text-yellow-500">{cls.name}</h3>
+                                {isPtCls && (
+                                  <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-green-500/20 text-green-300 font-semibold border border-green-500/30">
+                                    <Lock className="w-3 h-3" />
+                                    Paid PT Members Only
+                                  </span>
+                                )}
+                              </div>
                               <p className="text-xs text-gray-400 mt-0.5">
                                 Trainer: {cls.trainer} • {cls.date} {cls.time} • {cls.dur} min
                               </p>
                             </div>
                             <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
                               <span className="px-2.5 py-1 rounded bg-yellow-500/20 text-yellow-300 border border-yellow-500/30">
-                                {filledCount} Booked
+                                {isPtCls ? `${paidPtMembers.length} Paid Member${paidPtMembers.length === 1 ? '' : 's'}` : `${filledCount} Booked`}
                               </span>
-                              <span className="px-2.5 py-1 rounded bg-white/10 text-gray-300 border border-white/15">
-                                {emptyCount} Empty
-                              </span>
+                              {!isPtCls && (
+                                <span className="px-2.5 py-1 rounded bg-white/10 text-gray-300 border border-white/15">
+                                  {emptyCount} Empty
+                                </span>
+                              )}
                               <span className="px-2.5 py-1 rounded bg-black/40 text-gray-400">
-                                {cls.seats} Total Slots
+                                {cls.seats} Total {isPtCls ? 'Sessions' : 'Slots'}
                               </span>
                               <button
                                 type="button"
@@ -1551,11 +1577,64 @@ export default function Dashboard() {
 
                           <div className="h-1.5 bg-white/5">
                             <div
-                              className="h-full bg-yellow-500 transition-all"
+                              className={`h-full transition-all ${isPtCls ? 'bg-green-500' : 'bg-yellow-500'}`}
                               style={{ width: `${fillPct}%` }}
                             />
                           </div>
 
+                          {isPtCls ? (
+                            <div className="p-4">
+                              {paidPtMembers.length === 0 ? (
+                                <div className="text-sm text-gray-400 bg-black/25 border border-dashed border-white/15 rounded-lg p-5 text-center">
+                                  No paid/approved PT members yet. Only customers who pay for this PT plan and get owner approval can access and book these sessions.
+                                </div>
+                              ) : (
+                                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                                  {paidPtMembers.map(pm => (
+                                    <div
+                                      key={pm.id}
+                                      className="p-3.5 rounded-lg bg-green-500/10 border border-green-500/35 space-y-2"
+                                    >
+                                      <div className="flex items-start justify-between gap-2">
+                                        <div className="min-w-0">
+                                          <div className="text-[10px] uppercase tracking-wider text-green-400 font-bold">
+                                            Paid PT • ₹{pm.pricePaid}
+                                          </div>
+                                          <div className="font-semibold text-sm truncate mt-0.5">
+                                            {pm.memberName}
+                                          </div>
+                                          <div className="text-xs text-gray-300 truncate">
+                                            {pm.memberEmail}
+                                          </div>
+                                        </div>
+                                      </div>
+                                      <div className="flex items-center justify-between pt-2 border-t border-white/10">
+                                        <span className="text-xs text-gray-300 font-semibold">
+                                          Sessions: {pm.sessionsUsed} / {cls.seats}
+                                        </span>
+                                        <div className="inline-flex gap-1">
+                                          <button
+                                            type="button"
+                                            onClick={() => adjustPtSessionsUsed(pm.id, -1)}
+                                            className="w-6 h-6 rounded bg-white/10 hover:bg-white/20 text-xs font-bold"
+                                          >
+                                            −
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => adjustPtSessionsUsed(pm.id, 1)}
+                                            className="w-6 h-6 rounded bg-white/10 hover:bg-white/20 text-xs font-bold"
+                                          >
+                                            +
+                                          </button>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
                           <div className="p-4 grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
                             {slots.map(({ slotNumber, booking }) =>
                               booking ? (
@@ -1603,6 +1682,7 @@ export default function Dashboard() {
                               ),
                             )}
                           </div>
+                          )}
                         </div>
                       )
                     })}

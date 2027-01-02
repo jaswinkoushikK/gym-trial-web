@@ -2518,10 +2518,10 @@ export function GymProvider({ children }: { children: ReactNode }) {
     const purchase = ptPurchases.find(
       p => p.ptPlanId === ptPlanId && p.memberEmail.toLowerCase() === user.email.toLowerCase(),
     )
-    if (!purchase || purchase.status !== 'Approved') {
+    if (!purchase || purchase.status !== 'Approved' || purchase.pricePaid <= 0) {
       return {
         ok: false,
-        error: 'This Personal Trainer session is locked. Purchase the PT plan and wait for owner approval.',
+        error: 'PT sessions are exclusively for members who have paid for a Personal Trainer plan and received owner approval.',
       }
     }
     const plan = ptPlans.find(p => p.id === ptPlanId)
