@@ -176,7 +176,7 @@ export default function DietCustomizer({
   const plan = buildMealPlan(profile.foodPref, targetCalories, proteinG, carbsG)
 
   return (
-    <div className="bg-white/5 rounded-xl border border-yellow-500/30 p-6 space-y-6">
+    <div id="custom-diet-plan" className="bg-white/5 rounded-xl border border-yellow-500/30 p-6 space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex-1 min-w-0">
           <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-yellow-500/20 text-yellow-400 font-semibold">
