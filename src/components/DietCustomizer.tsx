@@ -147,7 +147,7 @@ export default function DietCustomizer({
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(profile))
+      localStorage.setItem(storageKey, JSON.stringify(profile))
     } catch {
       // ignore storage errors
     }
