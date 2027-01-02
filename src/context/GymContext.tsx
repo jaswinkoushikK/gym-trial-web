@@ -53,6 +53,17 @@ export interface EquipmentItem {
   maintenanceNote?: string
 }
 
+export interface GymClass {
+  id: number
+  name: string
+  trainer: string
+  date: string
+  time: string
+  dur: number
+  seats: number
+  desc: string
+}
+
 export interface TrainerBooking {
   id: number
   trainerId: number
@@ -148,157 +159,17 @@ const STORAGE_KEYS = {
 export const OWNER_EMAIL = (import.meta.env.VITE_OWNER_EMAIL || 'owner@ironvault.fit').toLowerCase()
 const OWNER_PASSWORD = import.meta.env.VITE_OWNER_PASSWORD || 'owner123'
 
-const defaultTrainerBookings: TrainerBooking[] = [
-  {
-    id: 1,
-    trainerId: 1,
-    trainerName: 'Vikram Rao',
-    memberName: 'Rahul Sharma',
-    memberEmail: 'rahul.s@example.com',
-    preferredDate: '2026-12-30',
-    preferredTime: '07:00',
-    notes: 'Powerlifting form check',
-    bookedAt: '2026-12-28',
-    status: 'Confirmed',
-  },
-  {
-    id: 2,
-    trainerId: 2,
-    trainerName: 'Priya Nair',
-    memberName: 'Ananya Patel',
-    memberEmail: 'ananya.p@example.com',
-    preferredDate: '2026-12-31',
-    preferredTime: '08:30',
-    notes: 'Mobility & recovery session',
-    bookedAt: '2026-12-28',
-    status: 'Confirmed',
-  },
-]
+const defaultTrainerBookings: TrainerBooking[] = []
 
-const defaultSessionBookings: SessionBooking[] = [
-  {
-    id: 1,
-    classId: 3,
-    className: 'HIIT',
-    trainerName: 'Arjun Mehta',
-    schedule: 'Wed 18:00',
-    memberName: 'Karthik Reddy',
-    memberEmail: 'karthik.r@example.com',
-    bookedAt: '2026-12-27',
-  },
-  {
-    id: 2,
-    classId: 2,
-    className: 'Yoga',
-    trainerName: 'Priya Nair',
-    schedule: 'Tue 08:00',
-    memberName: 'Ananya Patel',
-    memberEmail: 'ananya.p@example.com',
-    bookedAt: '2026-12-28',
-  },
-  {
-    id: 3,
-    classId: 5,
-    className: 'Strength Training',
-    trainerName: 'Vikram Rao',
-    schedule: 'Fri 19:00',
-    memberName: 'Rahul Sharma',
-    memberEmail: 'rahul.s@example.com',
-    bookedAt: '2026-12-28',
-  },
-]
+const defaultSessionBookings: SessionBooking[] = []
 
-const defaultMembers: GymMember[] = [
-  {
-    id: 1,
-    name: 'Rahul Sharma',
-    email: 'rahul.s@example.com',
-    mobile: '+91 98765 11101',
-    planName: 'PREMIUM',
-    feeDueDate: '2026-12-25',
-    feeAmount: 2999,
-    feeStatus: 'Overdue',
-    lastVisitDate: '2026-12-27',
-    daysAbsent: 2,
-  },
-  {
-    id: 2,
-    name: 'Ananya Patel',
-    email: 'ananya.p@example.com',
-    mobile: '+91 98765 22202',
-    planName: 'ELITE',
-    feeDueDate: '2027-01-10',
-    feeAmount: 5499,
-    feeStatus: 'Paid',
-    lastVisitDate: '2026-12-26',
-    daysAbsent: 3,
-  },
-  {
-    id: 3,
-    name: 'Karthik Reddy',
-    email: 'karthik.r@example.com',
-    mobile: '+91 98765 33303',
-    planName: 'BASIC',
-    feeDueDate: '2026-12-30',
-    feeAmount: 1499,
-    feeStatus: 'Pending',
-    lastVisitDate: '2026-12-29',
-    daysAbsent: 0,
-  },
-  {
-    id: 4,
-    name: 'Sneha Verma',
-    email: 'sneha.v@example.com',
-    mobile: '+91 98765 44404',
-    planName: 'PREMIUM',
-    feeDueDate: '2027-01-15',
-    feeAmount: 2999,
-    feeStatus: 'Paid',
-    lastVisitDate: '2026-12-27',
-    daysAbsent: 2,
-  },
-]
+const defaultMembers: GymMember[] = []
 
-const defaultTrainerAttendance: TrainerAttendanceRecord[] = [
-  { trainerId: 1, trainerName: 'Vikram Rao', date: '2026-12-29', status: 'Present', markedAt: '06:55 AM' },
-  { trainerId: 2, trainerName: 'Priya Nair', date: '2026-12-29', status: 'Present', markedAt: '07:10 AM' },
-  { trainerId: 3, trainerName: 'Arjun Mehta', date: '2026-12-29', status: 'Absent', markedAt: '09:00 AM' },
-  { trainerId: 4, trainerName: 'Neha Kapoor', date: '2026-12-29', status: 'Half Day', markedAt: '12:30 PM' },
-]
+const defaultTrainerAttendance: TrainerAttendanceRecord[] = []
 
-const defaultAttendance: AttendanceRecord[] = [
-  { date: '2026-12-27', time: '07:15 AM', activity: 'Strength Training' },
-  { date: '2026-12-25', time: '08:00 AM', activity: 'Yoga Class' },
-  { date: '2026-12-23', time: '06:05 PM', activity: 'HIIT Session' },
-  { date: '2026-12-21', time: '07:30 AM', activity: 'Cardio & Core' },
-]
+const defaultAttendance: AttendanceRecord[] = []
 
-const defaultNotifications: NotificationItem[] = [
-  {
-    id: 1,
-    title: 'Membership Active',
-    message: 'Your PREMIUM plan is active through 2027-01-15.',
-    time: '2 hours ago',
-    read: false,
-    category: 'general',
-  },
-  {
-    id: 2,
-    title: 'Upcoming Class Reminder',
-    message: 'HIIT with Arjun Mehta starts Wednesday at 18:00.',
-    time: '1 day ago',
-    read: false,
-    category: 'general',
-  },
-  {
-    id: 3,
-    title: 'Welcome to IRONVAULT',
-    message: 'Check in at the front desk or from your Attendance tab.',
-    time: '5 days ago',
-    read: true,
-    category: 'general',
-  },
-]
+const defaultNotifications: NotificationItem[] = []
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -327,6 +198,27 @@ function hydrateUser(): User | null {
   }
 }
 
+const DATA_VERSION_KEY = 'ironvault_data_version'
+const CURRENT_DATA_VERSION = 'clean-v2'
+
+function clearStaleTrialCache() {
+  try {
+    if (localStorage.getItem(DATA_VERSION_KEY) !== CURRENT_DATA_VERSION) {
+      localStorage.removeItem(STORAGE_KEYS.trainerBookings)
+      localStorage.removeItem(STORAGE_KEYS.sessionBookings)
+      localStorage.removeItem(STORAGE_KEYS.members)
+      localStorage.removeItem(STORAGE_KEYS.attendance)
+      localStorage.removeItem(STORAGE_KEYS.trainerAttendance)
+      localStorage.removeItem(STORAGE_KEYS.notifications)
+      localStorage.setItem(DATA_VERSION_KEY, CURRENT_DATA_VERSION)
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+clearStaleTrialCache()
+
 function syncError(scope: string, error: { message: string } | null) {
   if (error) console.warn(`[Supabase ${scope}]`, error.message)
 }
@@ -337,6 +229,7 @@ interface GymContextValue {
   dbConnected: boolean
   trainers: Trainer[]
   plans: SubscriptionPlan[]
+  classes: GymClass[]
   equipment: EquipmentItem[]
   trainerBookings: TrainerBooking[]
   sessionBookings: SessionBooking[]
@@ -345,6 +238,7 @@ interface GymContextValue {
   attendance: AttendanceRecord[]
   trainerAttendance: TrainerAttendanceRecord[]
   notifications: NotificationItem[]
+  refreshData: () => Promise<void>
   login: (email: string, password: string) => ActionResult & { user?: User }
   signup: (data: Omit<StoredAccount, 'password'> & { password: string }) => ActionResult & { user?: User }
   logout: () => void
@@ -393,6 +287,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
   const [plans, setPlans] = useState<SubscriptionPlan[]>(() =>
     readJson<SubscriptionPlan[]>(STORAGE_KEYS.plans, defaultPlans),
   )
+  const [classes, setClasses] = useState<GymClass[]>(defaultClasses)
   const [equipment, setEquipment] = useState<EquipmentItem[]>(() =>
     readJson<EquipmentItem[]>(STORAGE_KEYS.equipment, defaultEquipment),
   )
@@ -423,172 +318,181 @@ export function GymProvider({ children }: { children: ReactNode }) {
         .map(b => b.classId)
     : []
 
-  // Initial hydrate from Supabase Postgres
-  useEffect(() => {
+  const fetchAllFromSupabase = async () => {
     const client = supabase
     if (!client) return
-    let active = true
+    const [
+      plansRes,
+      trainersRes,
+      classesRes,
+      equipmentRes,
+      membersRes,
+      tbRes,
+      sbRes,
+      taRes,
+      maRes,
+      notifRes,
+    ] = await Promise.all([
+      client.from('plans').select('*').order('price', { ascending: true }),
+      client.from('trainers').select('*').order('id', { ascending: true }),
+      client.from('classes').select('*').order('id', { ascending: true }),
+      client.from('equipment').select('*').order('id', { ascending: true }),
+      client.from('members').select('*').order('id', { ascending: true }),
+      client.from('trainer_bookings').select('*').order('id', { ascending: false }),
+      client.from('session_bookings').select('*').order('id', { ascending: true }),
+      client.from('trainer_attendance').select('*').order('attendance_date', { ascending: false }),
+      client.from('member_attendance').select('*').order('check_in_date', { ascending: false }),
+      client.from('notifications').select('*').order('id', { ascending: false }),
+    ])
 
-    async function loadFromSupabase() {
-      const [
-        plansRes,
-        trainersRes,
-        equipmentRes,
-        membersRes,
-        tbRes,
-        sbRes,
-        taRes,
-        maRes,
-        notifRes,
-      ] = await Promise.all([
-        client!.from('plans').select('*').order('price', { ascending: true }),
-        client!.from('trainers').select('*').order('id', { ascending: true }),
-        client!.from('equipment').select('*').order('id', { ascending: true }),
-        client!.from('members').select('*').order('id', { ascending: true }),
-        client!.from('trainer_bookings').select('*').order('id', { ascending: false }),
-        client!.from('session_bookings').select('*').order('id', { ascending: false }),
-        client!.from('trainer_attendance').select('*').order('attendance_date', { ascending: false }),
-        client!.from('member_attendance').select('*').order('check_in_date', { ascending: false }),
-        client!.from('notifications').select('*').order('id', { ascending: false }),
-      ])
+    const anyOk =
+      !plansRes.error ||
+      !trainersRes.error ||
+      !equipmentRes.error ||
+      !tbRes.error ||
+      !sbRes.error
+    if (anyOk) setDbConnected(true)
 
-      if (!active) return
-
-      const anyOk =
-        !plansRes.error ||
-        !trainersRes.error ||
-        !equipmentRes.error ||
-        !tbRes.error ||
-        !sbRes.error
-      if (anyOk) setDbConnected(true)
-
-      if (!plansRes.error && plansRes.data) {
-        setPlans(
-          plansRes.data.map(p => ({
-            id: p.id,
-            name: p.name,
-            price: Number(p.price),
-            desc: p.description || '',
-            benefits: Array.isArray(p.benefits) ? p.benefits : [],
-            popular: Boolean(p.popular),
-          })),
-        )
-      }
-      if (!trainersRes.error && trainersRes.data) {
-        setTrainers(
-          trainersRes.data.map(t => ({
-            id: Number(t.id),
-            name: t.name,
-            spec: t.spec,
-            exp: Number(t.exp),
-            rating: Number(t.rating),
-            bio: t.bio || '',
-            img: t.img || '',
-          })),
-        )
-      }
-      if (!equipmentRes.error && equipmentRes.data) {
-        setEquipment(
-          equipmentRes.data.map(e => ({
-            id: Number(e.id),
-            name: e.name,
-            cat: e.cat,
-            desc: e.description || '',
-            img: e.img || '',
-            purpose: e.purpose || '',
-            muscles: e.muscles || '',
-            level: e.level || 'Beginner',
-            underMaintenance: Boolean(e.under_maintenance),
-            maintenanceNote: e.maintenance_note || '',
-          })),
-        )
-      }
-      if (!membersRes.error && membersRes.data) {
-        setMembers(
-          membersRes.data.map(m => ({
-            id: Number(m.id),
-            name: m.name,
-            email: m.email,
-            mobile: m.mobile || '',
-            planName: m.plan_name || 'PREMIUM',
-            feeDueDate: m.fee_due_date || '2027-01-15',
-            feeAmount: Number(m.fee_amount || 2999),
-            feeStatus: (m.fee_status as GymMember['feeStatus']) || 'Pending',
-            lastVisitDate: m.last_visit_date || '',
-            daysAbsent: Number(m.days_absent || 0),
-          })),
-        )
-      }
-      if (!tbRes.error && tbRes.data) {
-        setTrainerBookings(
-          tbRes.data.map(b => ({
-            id: Number(b.id),
-            trainerId: Number(b.trainer_id),
-            trainerName: b.trainer_name,
-            memberName: b.member_name,
-            memberEmail: b.member_email,
-            preferredDate: b.preferred_date,
-            preferredTime: b.preferred_time,
-            notes: b.notes || '',
-            bookedAt: b.booked_at,
-            status: (b.status as TrainerBooking['status']) || 'Confirmed',
-          })),
-        )
-      }
-      if (!sbRes.error && sbRes.data) {
-        setSessionBookings(
-          sbRes.data.map(b => ({
-            id: Number(b.id),
-            classId: Number(b.class_id),
-            className: b.class_name,
-            trainerName: b.trainer_name,
-            schedule: b.schedule,
-            memberName: b.member_name,
-            memberEmail: b.member_email,
-            bookedAt: b.booked_at,
-          })),
-        )
-      }
-      if (!taRes.error && taRes.data) {
-        setTrainerAttendance(
-          taRes.data.map(r => ({
-            trainerId: Number(r.trainer_id),
-            trainerName: r.trainer_name,
-            date: r.attendance_date,
-            status: r.status as TrainerAttendanceStatus,
-            markedAt: r.marked_at,
-          })),
-        )
-      }
-      if (!maRes.error && maRes.data && maRes.data.length > 0) {
-        setAttendance(
-          maRes.data.map(r => ({
-            date: r.check_in_date,
-            time: r.check_in_time,
-            activity: r.activity,
-          })),
-        )
-      }
-      if (!notifRes.error && notifRes.data) {
-        setNotifications(
-          notifRes.data.map(n => ({
-            id: Number(n.id),
-            title: n.title,
-            message: n.message,
-            time: n.time_label || 'Just now',
-            read: Boolean(n.is_read),
-            category: (n.category as NotificationItem['category']) || 'general',
-            recipientName: n.recipient_name || undefined,
-            recipientEmail: n.recipient_email || undefined,
-          })),
-        )
-      }
+    if (!plansRes.error && plansRes.data && plansRes.data.length > 0) {
+      setPlans(
+        plansRes.data.map(p => ({
+          id: p.id,
+          name: p.name,
+          price: Number(p.price),
+          desc: p.description || '',
+          benefits: Array.isArray(p.benefits) ? p.benefits : [],
+          popular: Boolean(p.popular),
+        })),
+      )
     }
-
-    loadFromSupabase()
-    return () => {
-      active = false
+    if (!trainersRes.error && trainersRes.data && trainersRes.data.length > 0) {
+      setTrainers(
+        trainersRes.data.map(t => ({
+          id: Number(t.id),
+          name: t.name,
+          spec: t.spec,
+          exp: Number(t.exp),
+          rating: Number(t.rating),
+          bio: t.bio || '',
+          img: t.img || '',
+        })),
+      )
     }
+    if (!classesRes.error && classesRes.data && classesRes.data.length > 0) {
+      setClasses(
+        classesRes.data.map(c => ({
+          id: Number(c.id),
+          name: c.name,
+          trainer: c.trainer_name,
+          date: c.day_label,
+          time: c.start_time,
+          dur: Number(c.duration_min),
+          seats: Number(c.seats),
+          desc: c.description || '',
+        })),
+      )
+    }
+    if (!equipmentRes.error && equipmentRes.data && equipmentRes.data.length > 0) {
+      setEquipment(
+        equipmentRes.data.map(e => ({
+          id: Number(e.id),
+          name: e.name,
+          cat: e.cat,
+          desc: e.description || '',
+          img: e.img || '',
+          purpose: e.purpose || '',
+          muscles: e.muscles || '',
+          level: e.level || 'Beginner',
+          underMaintenance: Boolean(e.under_maintenance),
+          maintenanceNote: e.maintenance_note || '',
+        })),
+      )
+    }
+    if (!membersRes.error && membersRes.data) {
+      setMembers(
+        membersRes.data.map(m => ({
+          id: Number(m.id),
+          name: m.name,
+          email: m.email,
+          mobile: m.mobile || '',
+          planName: m.plan_name || 'PREMIUM',
+          feeDueDate: m.fee_due_date || '2027-01-15',
+          feeAmount: Number(m.fee_amount || 2999),
+          feeStatus: (m.fee_status as GymMember['feeStatus']) || 'Pending',
+          lastVisitDate: m.last_visit_date || '',
+          daysAbsent: Number(m.days_absent || 0),
+        })),
+      )
+    }
+    if (!tbRes.error && tbRes.data) {
+      setTrainerBookings(
+        tbRes.data.map(b => ({
+          id: Number(b.id),
+          trainerId: Number(b.trainer_id),
+          trainerName: b.trainer_name,
+          memberName: b.member_name,
+          memberEmail: b.member_email,
+          preferredDate: b.preferred_date,
+          preferredTime: b.preferred_time,
+          notes: b.notes || '',
+          bookedAt: b.booked_at,
+          status: (b.status as TrainerBooking['status']) || 'Confirmed',
+        })),
+      )
+    }
+    if (!sbRes.error && sbRes.data) {
+      setSessionBookings(
+        sbRes.data.map(b => ({
+          id: Number(b.id),
+          classId: Number(b.class_id),
+          className: b.class_name,
+          trainerName: b.trainer_name,
+          schedule: b.schedule,
+          memberName: b.member_name,
+          memberEmail: b.member_email,
+          bookedAt: b.booked_at,
+        })),
+      )
+    }
+    if (!taRes.error && taRes.data) {
+      setTrainerAttendance(
+        taRes.data.map(r => ({
+          trainerId: Number(r.trainer_id),
+          trainerName: r.trainer_name,
+          date: r.attendance_date,
+          status: r.status as TrainerAttendanceStatus,
+          markedAt: r.marked_at,
+        })),
+      )
+    }
+    if (!maRes.error && maRes.data) {
+      setAttendance(
+        maRes.data.map(r => ({
+          date: r.check_in_date,
+          time: r.check_in_time,
+          activity: r.activity,
+        })),
+      )
+    }
+    if (!notifRes.error && notifRes.data) {
+      setNotifications(
+        notifRes.data.map(n => ({
+          id: Number(n.id),
+          title: n.title,
+          message: n.message,
+          time: n.time_label || 'Just now',
+          read: Boolean(n.is_read),
+          category: (n.category as NotificationItem['category']) || 'general',
+          recipientName: n.recipient_name || undefined,
+          recipientEmail: n.recipient_email || undefined,
+        })),
+      )
+    }
+  }
+
+  // Initial hydrate from Supabase Postgres
+  useEffect(() => {
+    fetchAllFromSupabase()
   }, [])
 
   // Keep localStorage mirrored as instant offline cache
@@ -1143,10 +1047,10 @@ export function GymProvider({ children }: { children: ReactNode }) {
     setTrainerBookings(prev => [nextBooking, ...prev])
 
     if (supabase) {
+      const tempId = nextBooking.id
       supabase
         .from('trainer_bookings')
         .insert({
-          id: nextBooking.id,
           trainer_id: nextBooking.trainerId,
           trainer_name: nextBooking.trainerName,
           member_name: nextBooking.memberName,
@@ -1157,7 +1061,16 @@ export function GymProvider({ children }: { children: ReactNode }) {
           booked_at: nextBooking.bookedAt,
           status: nextBooking.status,
         })
-        .then(({ error }) => syncError('bookTrainer', error))
+        .select('id')
+        .single()
+        .then(({ data, error }) => {
+          syncError('bookTrainer', error)
+          if (data?.id) {
+            setTrainerBookings(prev =>
+              prev.map(b => (b.id === tempId ? { ...b, id: Number(data.id) } : b)),
+            )
+          }
+        })
     }
     return { ok: true }
   }
@@ -1198,7 +1111,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
 
   const toggleClassBooking = (classId: number): ActionResult => {
     if (!user) return { ok: false, error: 'Please log in to book a session.' }
-    const cls = defaultClasses.find(c => c.id === classId)
+    const cls = classes.find(c => c.id === classId)
     if (!cls) return { ok: false, error: 'Class not found.' }
 
     const existing = sessionBookings.find(
@@ -1217,9 +1130,15 @@ export function GymProvider({ children }: { children: ReactNode }) {
       return { ok: true }
     }
 
+    const filledSeats = sessionBookings.filter(b => b.classId === classId).length
+    if (filledSeats >= cls.seats) {
+      return { ok: false, error: `All ${cls.seats} slots in ${cls.name} are full.` }
+    }
+
     const bookedAt = new Date().toISOString().slice(0, 10)
+    const tempId = Date.now()
     const nextBooking: SessionBooking = {
-      id: sessionBookings.reduce((max, b) => Math.max(max, b.id), 0) + 1,
+      id: tempId,
       classId: cls.id,
       className: cls.name,
       trainerName: cls.trainer,
@@ -1228,22 +1147,33 @@ export function GymProvider({ children }: { children: ReactNode }) {
       memberEmail: user.email,
       bookedAt,
     }
-    setSessionBookings(prev => [nextBooking, ...prev])
+    setSessionBookings(prev => [...prev, nextBooking])
 
     if (supabase) {
       supabase
         .from('session_bookings')
-        .insert({
-          id: nextBooking.id,
-          class_id: nextBooking.classId,
-          class_name: nextBooking.className,
-          trainer_name: nextBooking.trainerName,
-          schedule: nextBooking.schedule,
-          member_name: nextBooking.memberName,
-          member_email: nextBooking.memberEmail,
-          booked_at: nextBooking.bookedAt,
+        .upsert(
+          {
+            class_id: nextBooking.classId,
+            class_name: nextBooking.className,
+            trainer_name: nextBooking.trainerName,
+            schedule: nextBooking.schedule,
+            member_name: nextBooking.memberName,
+            member_email: nextBooking.memberEmail,
+            booked_at: nextBooking.bookedAt,
+          },
+          { onConflict: 'class_id,member_email' },
+        )
+        .select('id')
+        .single()
+        .then(({ data, error }) => {
+          syncError('bookSession', error)
+          if (data?.id) {
+            setSessionBookings(prev =>
+              prev.map(b => (b.id === tempId ? { ...b, id: Number(data.id) } : b)),
+            )
+          }
         })
-        .then(({ error }) => syncError('bookSession', error))
     }
     return { ok: true }
   }
@@ -1407,7 +1337,6 @@ export function GymProvider({ children }: { children: ReactNode }) {
         .from('notifications')
         .insert(
           added.map(n => ({
-            id: n.id,
             title: n.title,
             message: n.message,
             time_label: n.time,
@@ -1450,7 +1379,6 @@ export function GymProvider({ children }: { children: ReactNode }) {
         .from('notifications')
         .insert(
           added.map(n => ({
-            id: n.id,
             title: n.title,
             message: n.message,
             time_label: n.time,
@@ -1473,6 +1401,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
         dbConnected,
         trainers,
         plans,
+        classes,
         equipment,
         trainerBookings,
         sessionBookings,
@@ -1481,6 +1410,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
         attendance,
         trainerAttendance,
         notifications,
+        refreshData: fetchAllFromSupabase,
         login,
         signup,
         logout,

@@ -220,46 +220,9 @@ values
   (5, 'Strength Training', 'Vikram Rao', 'Fri', '19:00', 60, 8, 'Heavy lifting focus.')
 on conflict (id) do nothing;
 
--- Seed Members
-insert into public.members (id, name, email, mobile, role, plan_id, plan_name, fee_due_date, fee_amount, fee_status, last_visit_date, days_absent, expiry)
-values
-  (1, 'Rahul Sharma', 'rahul.s@example.com', '+91 98765 11101', 'member', 'premium', 'PREMIUM', '2026-12-25', 2999, 'Overdue', '2026-12-27', 2, '2027-01-15'),
-  (2, 'Ananya Patel', 'ananya.p@example.com', '+91 98765 22202', 'member', 'elite', 'ELITE', '2027-01-10', 5499, 'Paid', '2026-12-26', 3, '2027-02-10'),
-  (3, 'Karthik Reddy', 'karthik.r@example.com', '+91 98765 33303', 'member', 'basic', 'BASIC', '2026-12-30', 1499, 'Pending', '2026-12-29', 0, '2027-01-30'),
-  (4, 'Sneha Verma', 'sneha.v@example.com', '+91 98765 44404', 'member', 'premium', 'PREMIUM', '2027-01-15', 2999, 'Paid', '2026-12-27', 2, '2027-01-15')
-on conflict (email) do nothing;
-
--- Seed Trainer Bookings
-insert into public.trainer_bookings (id, trainer_id, trainer_name, member_name, member_email, preferred_date, preferred_time, notes, booked_at, status)
-values
-  (1, 1, 'Vikram Rao', 'Rahul Sharma', 'rahul.s@example.com', '2026-12-30', '07:00', 'Powerlifting form check', '2026-12-28', 'Confirmed'),
-  (2, 2, 'Priya Nair', 'Ananya Patel', 'ananya.p@example.com', '2026-12-31', '08:30', 'Mobility & recovery session', '2026-12-28', 'Confirmed')
-on conflict (id) do nothing;
-
--- Seed Session Bookings
-insert into public.session_bookings (id, class_id, class_name, trainer_name, schedule, member_name, member_email, booked_at)
-values
-  (1, 3, 'HIIT', 'Arjun Mehta', 'Wed 18:00', 'Karthik Reddy', 'karthik.r@example.com', '2026-12-27'),
-  (2, 2, 'Yoga', 'Priya Nair', 'Tue 08:00', 'Ananya Patel', 'ananya.p@example.com', '2026-12-28'),
-  (3, 5, 'Strength Training', 'Vikram Rao', 'Fri 19:00', 'Rahul Sharma', 'rahul.s@example.com', '2026-12-28')
-on conflict (id) do nothing;
-
--- Seed Trainer Attendance
-insert into public.trainer_attendance (trainer_id, trainer_name, attendance_date, status, marked_at)
-values
-  (1, 'Vikram Rao', '2026-12-29', 'Present', '06:55 AM'),
-  (2, 'Priya Nair', '2026-12-29', 'Present', '07:10 AM'),
-  (3, 'Arjun Mehta', '2026-12-29', 'Absent', '09:00 AM'),
-  (4, 'Neha Kapoor', '2026-12-29', 'Half Day', '12:30 PM')
-on conflict (trainer_id, attendance_date) do nothing;
-
--- Seed Notifications
-insert into public.notifications (id, title, message, time_label, is_read, category)
-values
-  (1, 'Membership Active', 'Your PREMIUM plan is active through 2027-01-15.', '2 hours ago', false, 'general'),
-  (2, 'Upcoming Class Reminder', 'HIIT with Arjun Mehta starts Wednesday at 18:00.', '1 day ago', false, 'general'),
-  (3, 'Welcome to IRONVAULT', 'Check in at the front desk or from your Attendance tab.', '5 days ago', true, 'general')
-on conflict (id) do nothing;
+-- Transactional tables (members, trainer_bookings, session_bookings,
+-- member_attendance, trainer_attendance, notifications, contact_messages)
+-- are intentionally left empty (no trial data).
 
 -- Reset sequences to max(id) so future inserts never collide
 select setval(pg_get_serial_sequence('public.trainers', 'id'), coalesce((select max(id) from public.trainers), 1), true);
