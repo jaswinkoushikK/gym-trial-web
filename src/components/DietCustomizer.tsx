@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Activity, Droplets, Flame, Lock, Scale, Sparkles, Utensils } from 'lucide-react'
+import { Activity, Clock, Droplets, Flame, Lock, Scale, Sparkles, Unlock, Utensils } from 'lucide-react'
+import type { DietPurchaseStatus } from '../context/GymContext'
 
 type Gender = 'male' | 'female'
 type Goal = 'fat_loss' | 'muscle_gain' | 'maintenance'
@@ -81,12 +82,23 @@ function buildMealPlan(pref: FoodPref, targetCalories: number, proteinG: number,
 }
 
 export default function DietCustomizer({
-  unlocked,
+  status,
+  price,
+  isOwner,
   userEmail,
+  onRequestUnlock,
+  onUpdatePrice,
 }: {
-  unlocked: boolean
+  status: DietPurchaseStatus | 'None'
+  price: number
+  isOwner: boolean
   userEmail?: string
+  onRequestUnlock: () => void
+  onUpdatePrice: (nextPrice: number) => void
 }) {
+  const unlocked = isOwner || status === 'Approved'
+  const [priceDraft, setPriceDraft] = useState(String(price))
+  const [editingPrice, setEditingPrice] = useState(false)
   const storageKey = userEmail ? `${STORAGE_KEY}_${userEmail.toLowerCase()}` : STORAGE_KEY
   const [profile, setProfile] = useState<CustomizerProfile>(() => {
     try {
@@ -136,20 +148,82 @@ export default function DietCustomizer({
 
   return (
     <div className="bg-white/5 rounded-xl border border-yellow-500/30 p-6 space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold flex items-center gap-2">
+          <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-yellow-500/20 text-yellow-400 font-semibold">
+            Custom Plan
+          </span>
+          <h2 className="text-xl font-bold flex items-center gap-2 mt-2">
             <Sparkles className="w-5 h-5 text-yellow-500" />
             Personalized Diet Plan Customizer
           </h2>
           <p className="text-gray-400 text-sm mt-1">
             Enter your height, weight, age, activity level, goal, and food preference to calculate calories, macros, and a custom daily meal plan.
           </p>
+          <div className="flex flex-wrap items-baseline gap-2 mt-3">
+            <span className="text-3xl font-bold text-yellow-500">₹{price}</span>
+            <span className="text-xs text-gray-400">• 30 days • Tailored macros & meals</span>
+            {isOwner && !editingPrice && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPriceDraft(String(price))
+                  setEditingPrice(true)
+                }}
+                className="ml-2 text-xs text-yellow-400 underline"
+              >
+                Edit Price
+              </button>
+            )}
+            {isOwner && editingPrice && (
+              <span className="inline-flex items-center gap-1.5 ml-2">
+                <input
+                  type="number"
+                  min={1}
+                  value={priceDraft}
+                  onChange={e => setPriceDraft(e.target.value)}
+                  className="w-24 px-2 py-1 bg-black/50 border border-yellow-500/40 rounded text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdatePrice(Number(priceDraft))
+                    setEditingPrice(false)
+                  }}
+                  className="px-2 py-1 bg-yellow-500 text-black font-semibold rounded text-xs"
+                >
+                  Save
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingPrice(false)}
+                  className="px-2 py-1 border border-white/20 rounded text-xs text-gray-300"
+                >
+                  Cancel
+                </button>
+              </span>
+            )}
+          </div>
         </div>
-        {!unlocked && (
-          <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded bg-white/10 text-amber-300 font-semibold border border-amber-500/30">
-            <Lock className="w-3.5 h-3.5" />
-            Locked — Buy any Diet Plan to unlock
+        {isOwner ? (
+          <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded bg-green-500/20 text-green-300 font-semibold border border-green-500/30">
+            <Unlock className="w-3.5 h-3.5" />
+            Owner Full Access
+          </span>
+        ) : status === 'Approved' ? (
+          <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded bg-green-500/20 text-green-300 font-semibold border border-green-500/30">
+            <Unlock className="w-3.5 h-3.5" />
+            Approved & Unlocked
+          </span>
+        ) : status === 'Pending' ? (
+          <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded bg-amber-500/20 text-amber-300 font-semibold border border-amber-500/30">
+            <Clock className="w-3.5 h-3.5" />
+            Pending Owner Approval
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded bg-white/10 text-gray-300 font-semibold border border-white/15">
+            <Lock className="w-3.5 h-3.5 text-yellow-500" />
+            Locked — Requires Owner Approval
           </span>
         )}
       </div>
@@ -313,12 +387,42 @@ export default function DietCustomizer({
       ) : (
         <div className="rounded-xl border border-dashed border-amber-500/40 bg-black/40 p-6 flex flex-col items-center justify-center text-center">
           <div className="w-11 h-11 rounded-full bg-amber-500/10 border border-amber-500/30 flex items-center justify-center mb-2">
-            <Lock className="w-5 h-5 text-amber-400" />
+            {status === 'Pending' ? (
+              <Clock className="w-5 h-5 text-amber-400" />
+            ) : (
+              <Lock className="w-5 h-5 text-amber-400" />
+            )}
           </div>
-          <div className="font-bold text-gray-100">Custom Meal Plan is Locked</div>
-          <p className="text-xs text-gray-400 max-w-md mt-1">
-            Your BMI, calorie, and macro preview above is ready — purchase any Diet Plan below to unlock your full personalized daily meal plan with portions scaled to {targetCalories} kcal/day.
+          <div className="font-bold text-gray-100">
+            {status === 'Pending'
+              ? 'Waiting for Owner Permission'
+              : 'Custom Meal Plan is Locked'}
+          </div>
+          <p className="text-xs text-gray-400 max-w-md mt-1 mb-4">
+            {status === 'Pending'
+              ? `Your request for the Custom Personalized Diet Plan (₹${price}) has been sent to the gym owner. It will unlock as soon as the owner approves it.`
+              : `Your BMI, calorie, and macro preview above is ready. Purchase this custom plan (₹${price}) — it unlocks once approved by the gym owner.`}
           </p>
+          {status === 'Pending' ? (
+            <button
+              type="button"
+              disabled
+              className="px-5 py-2.5 bg-amber-500/20 border border-amber-500/30 text-amber-300 font-semibold rounded text-sm cursor-not-allowed"
+            >
+              Pending Owner Approval...
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onRequestUnlock}
+              className="px-5 py-2.5 bg-yellow-500 hover:bg-yellow-400 text-black font-semibold rounded text-sm inline-flex items-center gap-2 transition-colors"
+            >
+              <Unlock className="w-4 h-4" />
+              {status === 'Rejected'
+                ? `Request Again — ₹${price}`
+                : `Buy Custom Plan — ₹${price}`}
+            </button>
+          )}
         </div>
       )}
     </div>

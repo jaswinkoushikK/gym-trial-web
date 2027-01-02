@@ -141,6 +141,7 @@ export default function Dashboard() {
     notifications,
     dietPlans,
     dietPlanPurchases,
+    customDietPrice,
     refreshData,
     logout,
     updateProfile,
@@ -174,6 +175,10 @@ export default function Dashboard() {
     updateDietPlan,
     deleteDietPlan,
     purchaseDietPlan,
+    requestCustomDietPlan,
+    updateCustomDietPrice,
+    updateDietPurchaseStatus,
+    getDietPlanStatus,
     hasPurchasedDietPlan,
   } = useGym()
 
@@ -673,9 +678,24 @@ export default function Dashboard() {
   const handleBuyDietPlan = (plan: DietPlan) => {
     const res = purchaseDietPlan(plan.id)
     if (res.ok) {
-      showMessage('ok', `Unlocked "${plan.name}"! Your full meal schedule is now available below.`)
+      showMessage(
+        'ok',
+        `Request sent for "${plan.name}". It will unlock once approved by the gym owner.`,
+      )
     } else {
-      showMessage('err', res.error || 'Could not purchase diet plan.')
+      showMessage('err', res.error || 'Could not request diet plan.')
+    }
+  }
+
+  const handleRequestCustomDiet = () => {
+    const res = requestCustomDietPlan()
+    if (res.ok) {
+      showMessage(
+        'ok',
+        'Custom Diet Plan request sent! It will unlock once approved by the gym owner.',
+      )
+    } else {
+      showMessage('err', res.error || 'Could not request custom diet plan.')
     }
   }
 
@@ -2447,8 +2467,16 @@ export default function Dashboard() {
             </div>
 
             <DietCustomizer
-              unlocked={isOwner || dietPlans.some(p => hasPurchasedDietPlan(p.id))}
+              status={getDietPlanStatus(null)}
+              price={customDietPrice}
+              isOwner={isOwner}
               userEmail={user.email}
+              onRequestUnlock={handleRequestCustomDiet}
+              onUpdatePrice={nextPrice => {
+                const res = updateCustomDietPrice(nextPrice)
+                if (res.ok) showMessage('ok', `Updated Custom Diet Plan price to ₹${nextPrice}.`)
+                else showMessage('err', res.error || 'Could not update price.')
+              }}
             />
 
             {isOwner && editingDietId !== null && (
@@ -2561,13 +2589,20 @@ export default function Dashboard() {
 
             <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
               {dietPlans.map(plan => {
+                const planStatus = getDietPlanStatus(plan.id)
                 const unlocked = hasPurchasedDietPlan(plan.id)
-                const buyersCount = dietPlanPurchases.filter(p => p.dietPlanId === plan.id).length
+                const buyersCount = dietPlanPurchases.filter(
+                  p => p.dietPlanId === plan.id && p.status === 'Approved',
+                ).length
                 return (
                   <div
                     key={plan.id}
                     className={`bg-white/5 rounded-xl border p-5 flex flex-col ${
-                      unlocked ? 'border-green-500/40' : 'border-white/10'
+                      unlocked
+                        ? 'border-green-500/40'
+                        : planStatus === 'Pending'
+                          ? 'border-amber-500/40'
+                          : 'border-white/10'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2 mb-2">
@@ -2579,12 +2614,16 @@ export default function Dashboard() {
                       </div>
                       {isOwner ? (
                         <span className="text-xs px-2 py-0.5 rounded bg-white/10 text-gray-300 shrink-0">
-                          {buyersCount} sold
+                          {buyersCount} unlocked
                         </span>
                       ) : unlocked ? (
                         <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-green-500/20 text-green-300 font-semibold shrink-0">
                           <Unlock className="w-3 h-3" />
                           Unlocked
+                        </span>
+                      ) : planStatus === 'Pending' ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold shrink-0">
+                          Pending
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-white/10 text-gray-300 font-semibold shrink-0">
@@ -2651,8 +2690,16 @@ export default function Dashboard() {
                       </div>
                     ) : unlocked ? (
                       <div className="mt-auto text-center py-2 text-xs font-semibold text-green-300 bg-green-500/10 border border-green-500/30 rounded">
-                        Purchased & Unlocked
+                        Approved & Unlocked
                       </div>
+                    ) : planStatus === 'Pending' ? (
+                      <button
+                        type="button"
+                        disabled
+                        className="mt-auto w-full py-2.5 bg-amber-500/20 border border-amber-500/30 text-amber-300 font-semibold rounded text-sm cursor-not-allowed"
+                      >
+                        Pending Owner Approval...
+                      </button>
                     ) : (
                       <button
                         type="button"
@@ -2660,7 +2707,9 @@ export default function Dashboard() {
                         className="mt-auto w-full py-2.5 bg-yellow-500 hover:bg-yellow-400 text-black font-semibold rounded text-sm flex items-center justify-center gap-2 transition-colors"
                       >
                         <Unlock className="w-4 h-4" />
-                        Buy Diet Plan — ₹{plan.price}
+                        {planStatus === 'Rejected'
+                          ? `Request Again — ₹${plan.price}`
+                          : `Buy Diet Plan — ₹${plan.price}`}
                       </button>
                     )}
                   </div>
@@ -2670,15 +2719,16 @@ export default function Dashboard() {
 
             {isOwner && (
               <div className="bg-white/5 rounded-xl border border-white/10 overflow-hidden">
-                <div className="px-4 py-3 border-b border-white/10 font-bold text-sm flex items-center justify-between">
-                  <span>Customers Who Purchased Diet Plans</span>
+                <div className="px-4 py-3 border-b border-white/10 font-bold text-sm flex flex-wrap items-center justify-between gap-2">
+                  <span>Diet Plan Requests & Purchases (Owner Approval)</span>
                   <span className="text-xs font-normal text-gray-400">
-                    {dietPlanPurchases.length} total purchase{dietPlanPurchases.length === 1 ? '' : 's'}
+                    {dietPlanPurchases.filter(p => p.status === 'Pending').length} pending •{' '}
+                    {dietPlanPurchases.filter(p => p.status === 'Approved').length} approved
                   </span>
                 </div>
                 {dietPlanPurchases.length === 0 ? (
                   <div className="p-6 text-sm text-gray-400 text-center">
-                    No diet plan purchases yet. When a customer buys a plan, it will appear here and unlock automatically for them.
+                    No diet plan requests yet. When a customer requests a plan or the Custom Diet Plan, approve it here to unlock it for them.
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
@@ -2687,8 +2737,10 @@ export default function Dashboard() {
                         <tr>
                           <th className="px-4 py-2.5">Customer</th>
                           <th className="px-4 py-2.5">Diet Plan</th>
-                          <th className="px-4 py-2.5">Price Paid</th>
-                          <th className="px-4 py-2.5">Purchased On</th>
+                          <th className="px-4 py-2.5">Price</th>
+                          <th className="px-4 py-2.5">Requested On</th>
+                          <th className="px-4 py-2.5">Status</th>
+                          <th className="px-4 py-2.5 text-right">Permission</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-white/10">
@@ -2703,6 +2755,62 @@ export default function Dashboard() {
                             </td>
                             <td className="px-4 py-3 font-semibold">₹{p.pricePaid}</td>
                             <td className="px-4 py-3 text-gray-400">{p.purchasedAt}</td>
+                            <td className="px-4 py-3">
+                              <span
+                                className={`px-2 py-0.5 rounded text-xs font-semibold ${
+                                  p.status === 'Approved'
+                                    ? 'bg-green-500/20 text-green-300'
+                                    : p.status === 'Rejected'
+                                      ? 'bg-red-500/20 text-red-300'
+                                      : 'bg-amber-500/20 text-amber-300'
+                                }`}
+                              >
+                                {p.status}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-right whitespace-nowrap">
+                              <div className="inline-flex gap-2">
+                                {p.status !== 'Approved' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const res = updateDietPurchaseStatus(p.id, 'Approved')
+                                      if (res.ok) showMessage('ok', `Approved & unlocked ${p.dietPlanName} for ${p.memberName}.`)
+                                      else showMessage('err', res.error || 'Action denied.')
+                                    }}
+                                    className="px-2.5 py-1 bg-green-500 hover:bg-green-400 text-black font-semibold rounded text-xs"
+                                  >
+                                    Approve & Unlock
+                                  </button>
+                                )}
+                                {p.status === 'Approved' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const res = updateDietPurchaseStatus(p.id, 'Rejected')
+                                      if (res.ok) showMessage('ok', `Locked ${p.dietPlanName} for ${p.memberName}.`)
+                                      else showMessage('err', res.error || 'Action denied.')
+                                    }}
+                                    className="px-2.5 py-1 bg-white/10 hover:bg-white/20 text-gray-200 rounded text-xs"
+                                  >
+                                    Lock
+                                  </button>
+                                )}
+                                {p.status === 'Pending' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const res = updateDietPurchaseStatus(p.id, 'Rejected')
+                                      if (res.ok) showMessage('ok', `Rejected request from ${p.memberName}.`)
+                                      else showMessage('err', res.error || 'Action denied.')
+                                    }}
+                                    className="px-2.5 py-1 bg-red-500/20 hover:bg-red-500/30 text-red-300 rounded text-xs"
+                                  >
+                                    Reject
+                                  </button>
+                                )}
+                              </div>
+                            </td>
                           </tr>
                         ))}
                       </tbody>

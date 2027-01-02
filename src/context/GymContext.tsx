@@ -140,14 +140,17 @@ export interface DietPlan {
   meals: string[]
 }
 
+export type DietPurchaseStatus = 'Pending' | 'Approved' | 'Rejected'
+
 export interface DietPlanPurchase {
   id: number
-  dietPlanId: number
+  dietPlanId: number | null
   dietPlanName: string
   pricePaid: number
   memberName: string
   memberEmail: string
   purchasedAt: string
+  status: DietPurchaseStatus
 }
 
 export interface ActionResult {
@@ -318,6 +321,7 @@ interface GymContextValue {
   notifications: NotificationItem[]
   dietPlans: DietPlan[]
   dietPlanPurchases: DietPlanPurchase[]
+  customDietPrice: number
   refreshData: () => Promise<void>
   login: (email: string, password: string) => ActionResult & { user?: User }
   signup: (data: Omit<StoredAccount, 'password'> & { password: string }) => ActionResult & { user?: User }
@@ -366,6 +370,10 @@ interface GymContextValue {
   updateDietPlan: (id: number, patch: Partial<Omit<DietPlan, 'id'>>) => ActionResult
   deleteDietPlan: (id: number) => ActionResult
   purchaseDietPlan: (dietPlanId: number) => ActionResult
+  requestCustomDietPlan: () => ActionResult
+  updateCustomDietPrice: (price: number) => ActionResult
+  updateDietPurchaseStatus: (purchaseId: number, status: DietPurchaseStatus) => ActionResult
+  getDietPlanStatus: (dietPlanId: number | null) => DietPurchaseStatus | 'None'
   hasPurchasedDietPlan: (dietPlanId: number) => boolean
 }
 
@@ -409,6 +417,9 @@ export function GymProvider({ children }: { children: ReactNode }) {
   )
   const [dietPlanPurchases, setDietPlanPurchases] = useState<DietPlanPurchase[]>(() =>
     readJson<DietPlanPurchase[]>(STORAGE_KEYS.dietPlanPurchases, defaultDietPlanPurchases),
+  )
+  const [customDietPrice, setCustomDietPrice] = useState<number>(() =>
+    readJson<number>('ironvault_custom_diet_price', 1499),
   )
 
   const isOwner = user?.role === 'owner' && user.email.toLowerCase() === OWNER_EMAIL
@@ -612,12 +623,13 @@ export function GymProvider({ children }: { children: ReactNode }) {
       setDietPlanPurchases(
         dietPurchasesRes.data.map(p => ({
           id: Number(p.id),
-          dietPlanId: Number(p.diet_plan_id),
+          dietPlanId: p.diet_plan_id === null ? null : Number(p.diet_plan_id),
           dietPlanName: p.diet_plan_name,
           pricePaid: Number(p.price_paid || 0),
           memberName: p.member_name,
           memberEmail: p.member_email,
           purchasedAt: p.purchased_at,
+          status: (p.status as DietPurchaseStatus) || 'Pending',
         })),
       )
     }
@@ -695,6 +707,10 @@ export function GymProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.dietPlanPurchases, JSON.stringify(dietPlanPurchases))
   }, [dietPlanPurchases])
+
+  useEffect(() => {
+    localStorage.setItem('ironvault_custom_diet_price', JSON.stringify(customDietPrice))
+  }, [customDietPrice])
 
   const login = (emailInput: string, password: string): ActionResult & { user?: User } => {
     const email = emailInput.trim().toLowerCase()
@@ -1840,29 +1856,45 @@ export function GymProvider({ children }: { children: ReactNode }) {
     return { ok: true }
   }
 
+  const getDietPlanStatus = (dietPlanId: number | null): DietPurchaseStatus | 'None' => {
+    if (!user) return 'None'
+    if (isOwner) return 'Approved'
+    const record = dietPlanPurchases.find(
+      p =>
+        (dietPlanId === null ? p.dietPlanId === null : p.dietPlanId === dietPlanId) &&
+        p.memberEmail.toLowerCase() === user.email.toLowerCase(),
+    )
+    return record?.status || 'None'
+  }
+
   const hasPurchasedDietPlan = (dietPlanId: number) => {
-    if (!user) return false
-    if (isOwner) return true
-    return dietPlanPurchases.some(
+    return getDietPlanStatus(dietPlanId) === 'Approved'
+  }
+
+  const updateCustomDietPrice = (price: number): ActionResult => {
+    const denied = requireOwner('custom diet plan price')
+    if (denied) return denied
+    if (!price || price <= 0) return { ok: false, error: 'Price must be greater than 0.' }
+    setCustomDietPrice(Math.round(price))
+    return { ok: true }
+  }
+
+  const purchaseDietPlan = (dietPlanId: number): ActionResult => {
+    if (!user) return { ok: false, error: 'Please log in to request a diet plan.' }
+    const plan = dietPlans.find(d => d.id === dietPlanId)
+    if (!plan) return { ok: false, error: 'Diet plan not found.' }
+    const existing = dietPlanPurchases.find(
       p =>
         p.dietPlanId === dietPlanId &&
         p.memberEmail.toLowerCase() === user.email.toLowerCase(),
     )
-  }
-
-  const purchaseDietPlan = (dietPlanId: number): ActionResult => {
-    if (!user) return { ok: false, error: 'Please log in to purchase a diet plan.' }
-    const plan = dietPlans.find(d => d.id === dietPlanId)
-    if (!plan) return { ok: false, error: 'Diet plan not found.' }
-    if (
-      dietPlanPurchases.some(
-        p =>
-          p.dietPlanId === dietPlanId &&
-          p.memberEmail.toLowerCase() === user.email.toLowerCase(),
-      )
-    ) {
+    if (existing && existing.status === 'Approved') {
       return { ok: true }
     }
+    if (existing && existing.status === 'Pending') {
+      return { ok: false, error: 'Your request is already pending owner approval.' }
+    }
+
     const purchasedAt = new Date().toISOString().slice(0, 10)
     const tempId = Date.now()
     const nextPurchase: DietPlanPurchase = {
@@ -1873,8 +1905,18 @@ export function GymProvider({ children }: { children: ReactNode }) {
       memberName: user.name,
       memberEmail: user.email,
       purchasedAt,
+      status: 'Pending',
     }
-    setDietPlanPurchases(prev => [nextPurchase, ...prev])
+    setDietPlanPurchases(prev => [
+      nextPurchase,
+      ...prev.filter(
+        p =>
+          !(
+            p.dietPlanId === dietPlanId &&
+            p.memberEmail.toLowerCase() === user.email.toLowerCase()
+          ),
+      ),
+    ])
 
     if (supabase) {
       supabase
@@ -1887,6 +1929,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
             member_name: nextPurchase.memberName,
             member_email: nextPurchase.memberEmail,
             purchased_at: nextPurchase.purchasedAt,
+            status: 'Pending',
           },
           { onConflict: 'diet_plan_id,member_email' },
         )
@@ -1900,6 +1943,81 @@ export function GymProvider({ children }: { children: ReactNode }) {
             )
           }
         })
+    }
+    return { ok: true }
+  }
+
+  const requestCustomDietPlan = (): ActionResult => {
+    if (!user) return { ok: false, error: 'Please log in to request the custom diet plan.' }
+    const existing = dietPlanPurchases.find(
+      p => p.dietPlanId === null && p.memberEmail.toLowerCase() === user.email.toLowerCase(),
+    )
+    if (existing && existing.status === 'Approved') {
+      return { ok: true }
+    }
+    if (existing && existing.status === 'Pending') {
+      return { ok: false, error: 'Your custom diet plan request is already pending owner approval.' }
+    }
+    const purchasedAt = new Date().toISOString().slice(0, 10)
+    const tempId = Date.now()
+    const nextPurchase: DietPlanPurchase = {
+      id: tempId,
+      dietPlanId: null,
+      dietPlanName: 'Custom Personalized Diet Plan',
+      pricePaid: customDietPrice,
+      memberName: user.name,
+      memberEmail: user.email,
+      purchasedAt,
+      status: 'Pending',
+    }
+    setDietPlanPurchases(prev => [
+      nextPurchase,
+      ...prev.filter(
+        p => !(p.dietPlanId === null && p.memberEmail.toLowerCase() === user.email.toLowerCase()),
+      ),
+    ])
+
+    if (supabase) {
+      supabase
+        .from('diet_plan_purchases')
+        .insert({
+          diet_plan_id: null,
+          diet_plan_name: nextPurchase.dietPlanName,
+          price_paid: nextPurchase.pricePaid,
+          member_name: nextPurchase.memberName,
+          member_email: nextPurchase.memberEmail,
+          purchased_at: nextPurchase.purchasedAt,
+          status: 'Pending',
+        })
+        .select('id')
+        .single()
+        .then(({ data, error }) => {
+          syncError('requestCustomDietPlan', error)
+          if (data?.id) {
+            setDietPlanPurchases(prev =>
+              prev.map(p => (p.id === tempId ? { ...p, id: Number(data.id) } : p)),
+            )
+          }
+        })
+    }
+    return { ok: true }
+  }
+
+  const updateDietPurchaseStatus = (
+    purchaseId: number,
+    status: DietPurchaseStatus,
+  ): ActionResult => {
+    const denied = requireOwner('diet plan approvals')
+    if (denied) return denied
+    setDietPlanPurchases(prev =>
+      prev.map(p => (p.id === purchaseId ? { ...p, status } : p)),
+    )
+    if (supabase) {
+      supabase
+        .from('diet_plan_purchases')
+        .update({ status })
+        .eq('id', purchaseId)
+        .then(({ error }) => syncError('updateDietPurchaseStatus', error))
     }
     return { ok: true }
   }
@@ -1923,6 +2041,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
         notifications,
         dietPlans,
         dietPlanPurchases,
+        customDietPrice,
         refreshData: fetchAllFromSupabase,
         login,
         signup,
@@ -1959,6 +2078,10 @@ export function GymProvider({ children }: { children: ReactNode }) {
         updateDietPlan,
         deleteDietPlan,
         purchaseDietPlan,
+        requestCustomDietPlan,
+        updateCustomDietPrice,
+        updateDietPurchaseStatus,
+        getDietPlanStatus,
         hasPurchasedDietPlan,
       }}
     >

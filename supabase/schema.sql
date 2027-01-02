@@ -157,6 +157,7 @@ create table if not exists public.diet_plan_purchases (
   member_name text not null,
   member_email text not null,
   purchased_at text not null,
+  status text not null default 'Pending' check (status in ('Pending', 'Approved', 'Rejected')),
   created_at timestamptz not null default now(),
   unique (diet_plan_id, member_email)
 );
