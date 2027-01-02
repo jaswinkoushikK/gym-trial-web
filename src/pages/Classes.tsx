@@ -13,6 +13,8 @@ export default function Classes() {
     toggleClassBooking,
     hasApprovedPtAccess,
     getPtPlanStatus,
+    getPtPurchaseForUser,
+    bookPtSessionCount,
   } = useGym()
   const nav = useNavigate()
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
@@ -64,6 +66,11 @@ export default function Classes() {
           const isPt = Boolean(c.isPersonalTraining)
           const ptUnlocked = !isPt || hasApprovedPtAccess(c.ptPlanId)
           const ptStatus = isPt && c.ptPlanId ? getPtPlanStatus(c.ptPlanId) : 'None'
+          const ptPurchase = isPt && c.ptPlanId ? getPtPurchaseForUser(c.ptPlanId) : undefined
+          const ptTotal = c.seats
+          const ptUsed = ptPurchase?.sessionsUsed || 0
+          const ptLeft = Math.max(0, ptTotal - ptUsed)
+          const ptPct = ptTotal > 0 ? Math.min(100, Math.round((ptUsed / ptTotal) * 100)) : 0
 
           return (
             <div
@@ -93,11 +100,29 @@ export default function Classes() {
                   )}
                 </div>
                 <span className="text-yellow-500 text-sm shrink-0">
-                  {bookedCount}/{c.seats} booked • {emptyCount} empty
+                  {isPt && !isOwner && ptUnlocked
+                    ? `${ptUsed}/${ptTotal} booked • ${ptLeft} left`
+                    : isPt
+                      ? `${c.seats} sessions total`
+                      : `${bookedCount}/${c.seats} booked • ${emptyCount} empty`}
                 </span>
               </div>
               <p className="text-gray-400 text-sm mt-1">{c.trainer} • {c.date} {c.time} • {c.dur} min</p>
               <p className="text-gray-300 text-sm mt-2 flex-1">{c.desc}</p>
+              {isPt && !isOwner && ptUnlocked && (
+                <div className="mt-3 p-3 rounded-lg bg-black/30 border border-green-500/25 space-y-1.5">
+                  <div className="flex justify-between text-xs font-semibold">
+                    <span className="text-green-300">Sessions Booked: {ptUsed} / {ptTotal}</span>
+                    <span className="text-gray-300">{ptLeft} remaining</span>
+                  </div>
+                  <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className="h-full bg-green-500 transition-all"
+                      style={{ width: `${ptPct}%` }}
+                    />
+                  </div>
+                </div>
+              )}
               {isPt && !isOwner && !ptUnlocked ? (
                 <Link
                   to={user ? '/dashboard?tab=pt' : '/login'}
@@ -108,6 +133,23 @@ export default function Classes() {
                     ? 'Pending Owner Approval'
                     : 'Unlock via Personal Trainer Plan'}
                 </Link>
+              ) : isPt && !isOwner && ptUnlocked && c.ptPlanId ? (
+                <button
+                  disabled={ptLeft === 0}
+                  onClick={() => {
+                    const res = bookPtSessionCount(c.ptPlanId!)
+                    if (res.ok) {
+                      setMsg({ type: 'ok', text: `Booked session ${ptUsed + 1} of ${ptTotal} for ${c.name}!` })
+                    } else {
+                      setMsg({ type: 'err', text: res.error || 'Could not book PT session.' })
+                    }
+                  }}
+                  className="mt-4 self-start px-4 py-2 rounded font-semibold text-sm bg-yellow-500 hover:bg-yellow-400 text-black disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {ptLeft === 0
+                    ? `All ${ptTotal}/${ptTotal} Sessions Booked`
+                    : `Book Session (${ptUsed + 1}/${ptTotal})`}
+                </button>
               ) : (
                 <button
                   disabled={isFull}

@@ -176,6 +176,7 @@ export interface PtPurchase {
   memberName: string
   memberEmail: string
   purchasedAt: string
+  sessionsUsed: number
   status: DietPurchaseStatus
 }
 
@@ -461,8 +462,11 @@ interface GymContextValue {
   requestPtPlan: (ptPlanId: number) => ActionResult
   updatePtPurchaseStatus: (purchaseId: number, status: DietPurchaseStatus) => ActionResult
   getPtPlanStatus: (ptPlanId: number) => DietPurchaseStatus | 'None'
+  getPtPurchaseForUser: (ptPlanId: number) => PtPurchase | undefined
   hasApprovedPtAccess: (ptPlanId?: number | null) => boolean
   enablePtSessions: (ptPlanId: number, targetCount?: number) => Promise<ActionResult & { count?: number }>
+  bookPtSessionCount: (ptPlanId: number) => ActionResult
+  adjustPtSessionsUsed: (purchaseId: number, delta: number) => ActionResult
 }
 
 const GymContext = createContext<GymContextValue | null>(null)
@@ -759,6 +763,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
           memberName: p.member_name,
           memberEmail: p.member_email,
           purchasedAt: p.purchased_at,
+          sessionsUsed: Number(p.sessions_used || 0),
           status: (p.status as DietPurchaseStatus) || 'Pending',
         })),
       )
@@ -2184,6 +2189,13 @@ export function GymProvider({ children }: { children: ReactNode }) {
     return record?.status || 'None'
   }
 
+  const getPtPurchaseForUser = (ptPlanId: number): PtPurchase | undefined => {
+    if (!user) return undefined
+    return ptPurchases.find(
+      p => p.ptPlanId === ptPlanId && p.memberEmail.toLowerCase() === user.email.toLowerCase(),
+    )
+  }
+
   const hasApprovedPtAccess = (ptPlanId?: number | null) => {
     if (!user) return false
     if (isOwner) return true
@@ -2320,6 +2332,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
       memberName: user.name,
       memberEmail: user.email,
       purchasedAt,
+      sessionsUsed: 0,
       status: 'Pending',
     }
     setPtPurchases(prev => [
@@ -2387,73 +2400,102 @@ export function GymProvider({ children }: { children: ReactNode }) {
 
     const desired = Math.max(
       0,
-      Math.min(100, Math.floor(targetCount !== undefined ? targetCount : plan.sessionCount)),
+      Math.min(200, Math.floor(targetCount !== undefined ? targetCount : plan.sessionCount)),
     )
 
     const existing = classes
       .filter(c => c.isPersonalTraining && c.ptPlanId === ptPlanId)
       .sort((a, b) => a.id - b.id)
 
-    if (desired > existing.length) {
-      const toCreateCount = desired - existing.length
-      const startIndex = existing.length
-      const newRows = Array.from({ length: toCreateCount }, (_, idx) => ({
-        name: `PT: ${plan.name} — Session ${startIndex + idx + 1}`,
+    if (desired === 0) {
+      if (existing.length > 0) {
+        const removeIds = existing.map(c => c.id)
+        setClasses(prev => prev.filter(c => !removeIds.includes(c.id)))
+        if (supabase) {
+          const { error } = await supabase.from('classes').delete().in('id', removeIds)
+          if (error) syncError('enablePtSessions disable delete', error)
+        }
+      }
+    } else if (existing.length === 0) {
+      const newRow = {
+        name: `PT: ${plan.name}`,
         trainer_name: plan.trainerName,
         day_label: 'Flexible',
         start_time: '07:00',
         duration_min: 60,
-        seats: 1,
-        description: `Private 1-on-1 session ${startIndex + idx + 1} of ${desired} unlocked with ${plan.name}.`,
+        seats: desired,
+        description: `Personal training package (${desired} sessions total) with ${plan.trainerName}.`,
         is_personal_training: true,
         pt_plan_id: plan.id,
-      }))
+      }
 
       if (supabase) {
         const { data, error } = await supabase
           .from('classes')
-          .insert(newRows)
+          .insert(newRow)
           .select('*')
+          .single()
         if (error) {
           syncError('enablePtSessions insert', error)
-          return { ok: false, error: `Could not enable sessions: ${error.message}` }
+          return { ok: false, error: `Could not enable PT session: ${error.message}` }
         }
-        const insertedClasses: GymClass[] = (data || []).map(c => ({
-          id: Number(c.id),
-          name: c.name,
-          trainer: c.trainer_name,
-          date: c.day_label,
-          time: c.start_time,
-          dur: Number(c.duration_min),
-          seats: Number(c.seats),
-          desc: c.description || '',
+        const inserted: GymClass = {
+          id: Number(data.id),
+          name: data.name,
+          trainer: data.trainer_name,
+          date: data.day_label,
+          time: data.start_time,
+          dur: Number(data.duration_min),
+          seats: Number(data.seats),
+          desc: data.description || '',
           isPersonalTraining: true,
           ptPlanId: plan.id,
-        }))
-        setClasses(prev => [...prev, ...insertedClasses])
+        }
+        setClasses(prev => [...prev, inserted])
       } else {
-        const baseId = Date.now()
-        const localClasses: GymClass[] = newRows.map((row, idx) => ({
-          id: baseId + idx,
-          name: row.name,
-          trainer: row.trainer_name,
-          date: row.day_label,
-          time: row.start_time,
-          dur: row.duration_min,
-          seats: row.seats,
-          desc: row.description,
-          isPersonalTraining: true,
-          ptPlanId: plan.id,
-        }))
-        setClasses(prev => [...prev, ...localClasses])
+        setClasses(prev => [
+          ...prev,
+          {
+            id: Date.now(),
+            name: newRow.name,
+            trainer: newRow.trainer_name,
+            date: newRow.day_label,
+            time: newRow.start_time,
+            dur: newRow.duration_min,
+            seats: newRow.seats,
+            desc: newRow.description,
+            isPersonalTraining: true,
+            ptPlanId: plan.id,
+          },
+        ])
       }
-    } else if (desired < existing.length) {
-      const toRemove = existing.slice(desired)
-      const removeIds = toRemove.map(c => c.id)
-      setClasses(prev => prev.filter(c => !removeIds.includes(c.id)))
+    } else {
+      const primary = existing[0]
+      const extraIds = existing.slice(1).map(c => c.id)
+      const nextName = `PT: ${plan.name}`
+      const nextDesc = `Personal training package (${desired} sessions total) with ${plan.trainerName}.`
+      setClasses(prev =>
+        prev
+          .filter(c => !extraIds.includes(c.id))
+          .map(c =>
+            c.id === primary.id
+              ? { ...c, name: nextName, trainer: plan.trainerName, seats: desired, desc: nextDesc }
+              : c,
+          ),
+      )
       if (supabase) {
-        const { error } = await supabase.from('classes').delete().in('id', removeIds)
-        if (error) syncError('enablePtSessions delete', error)
+        await supabase
+          .from('classes')
+          .update({
+            name: nextName,
+            trainer_name: plan.trainerName,
+            seats: desired,
+            description: nextDesc,
+          })
+          .eq('id', primary.id)
+        if (extraIds.length > 0) {
+          await supabase.from('classes').delete().in('id', extraIds)
+        }
       }
     }
 
@@ -2469,6 +2511,57 @@ export function GymProvider({ children }: { children: ReactNode }) {
     }
 
     return { ok: true, count: desired }
+  }
+
+  const bookPtSessionCount = (ptPlanId: number): ActionResult => {
+    if (!user) return { ok: false, error: 'Please log in to book a PT session.' }
+    const purchase = ptPurchases.find(
+      p => p.ptPlanId === ptPlanId && p.memberEmail.toLowerCase() === user.email.toLowerCase(),
+    )
+    if (!purchase || purchase.status !== 'Approved') {
+      return {
+        ok: false,
+        error: 'This Personal Trainer session is locked. Purchase the PT plan and wait for owner approval.',
+      }
+    }
+    const plan = ptPlans.find(p => p.id === ptPlanId)
+    const total = Math.max(plan?.sessionsEnabled || 0, plan?.sessionCount || 1)
+    if (purchase.sessionsUsed >= total) {
+      return { ok: false, error: `All ${total} sessions in this plan have been booked.` }
+    }
+    const nextUsed = purchase.sessionsUsed + 1
+    setPtPurchases(prev =>
+      prev.map(p => (p.id === purchase.id ? { ...p, sessionsUsed: nextUsed } : p)),
+    )
+    if (supabase) {
+      supabase
+        .from('pt_purchases')
+        .update({ sessions_used: nextUsed })
+        .eq('id', purchase.id)
+        .then(({ error }) => syncError('bookPtSessionCount', error))
+    }
+    return { ok: true }
+  }
+
+  const adjustPtSessionsUsed = (purchaseId: number, delta: number): ActionResult => {
+    const denied = requireOwner('personal trainer sessions')
+    if (denied) return denied
+    const purchase = ptPurchases.find(p => p.id === purchaseId)
+    if (!purchase) return { ok: false, error: 'PT purchase not found.' }
+    const plan = ptPlans.find(p => p.id === purchase.ptPlanId)
+    const total = Math.max(plan?.sessionsEnabled || 0, plan?.sessionCount || 1)
+    const nextUsed = Math.max(0, Math.min(total, purchase.sessionsUsed + delta))
+    setPtPurchases(prev =>
+      prev.map(p => (p.id === purchaseId ? { ...p, sessionsUsed: nextUsed } : p)),
+    )
+    if (supabase) {
+      supabase
+        .from('pt_purchases')
+        .update({ sessions_used: nextUsed })
+        .eq('id', purchaseId)
+        .then(({ error }) => syncError('adjustPtSessionsUsed', error))
+    }
+    return { ok: true }
   }
 
   return (
@@ -2540,8 +2633,11 @@ export function GymProvider({ children }: { children: ReactNode }) {
         requestPtPlan,
         updatePtPurchaseStatus,
         getPtPlanStatus,
+        getPtPurchaseForUser,
         hasApprovedPtAccess,
         enablePtSessions,
+        bookPtSessionCount,
+        adjustPtSessionsUsed,
       }}
     >
       {children}

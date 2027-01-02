@@ -201,8 +201,11 @@ export default function Dashboard() {
     requestPtPlan,
     updatePtPurchaseStatus,
     getPtPlanStatus,
+    getPtPurchaseForUser,
     hasApprovedPtAccess,
     enablePtSessions,
+    bookPtSessionCount,
+    adjustPtSessionsUsed,
   } = useGym()
 
   const nav = useNavigate()
@@ -792,11 +795,11 @@ export default function Dashboard() {
       showMessage(
         'ok',
         res.count === 0
-          ? `Disabled all PT sessions for "${plan.name}".`
-          : `Enabled ${res.count} PT session${res.count === 1 ? '' : 's'} for "${plan.name}" in the Sessions section.`,
+          ? `Disabled PT session for "${plan.name}".`
+          : `Enabled 1 whole PT session (${res.count} total sessions) for "${plan.name}" in the Sessions section.`,
       )
     } else {
-      showMessage('err', res.error || 'Could not enable PT sessions.')
+      showMessage('err', res.error || 'Could not enable PT session.')
     }
   }
 
@@ -2499,6 +2502,11 @@ export default function Dashboard() {
                 const isPt = Boolean(c.isPersonalTraining)
                 const ptUnlocked = !isPt || hasApprovedPtAccess(c.ptPlanId)
                 const ptStatus = isPt && c.ptPlanId ? getPtPlanStatus(c.ptPlanId) : 'None'
+                const ptPurchase = isPt && c.ptPlanId ? getPtPurchaseForUser(c.ptPlanId) : undefined
+                const ptTotal = c.seats
+                const ptUsed = ptPurchase?.sessionsUsed || 0
+                const ptLeft = Math.max(0, ptTotal - ptUsed)
+                const ptPct = ptTotal > 0 ? Math.min(100, Math.round((ptUsed / ptTotal) * 100)) : 0
                 return (
                   <div
                     key={c.id}
@@ -2527,13 +2535,31 @@ export default function Dashboard() {
                         )}
                       </div>
                       <span className="text-xs px-2 py-0.5 rounded bg-white/10 text-yellow-500 shrink-0">
-                        {bookedCount}/{c.seats} booked • {emptyCount} empty
+                        {isPt && !isOwner && ptUnlocked
+                          ? `${ptUsed}/${ptTotal} booked • ${ptLeft} left`
+                          : isPt
+                            ? `${c.seats} sessions total`
+                            : `${bookedCount}/${c.seats} booked • ${emptyCount} empty`}
                       </span>
                     </div>
                     <p className="text-gray-400 text-sm mt-1">
                       {c.trainer} • {c.date} {c.time} • {c.dur} min
                     </p>
                     <p className="text-gray-300 text-sm mt-2 flex-1">{c.desc}</p>
+                    {isPt && !isOwner && ptUnlocked && (
+                      <div className="mt-3 p-3 rounded-lg bg-black/30 border border-green-500/25 space-y-1.5">
+                        <div className="flex justify-between text-xs font-semibold">
+                          <span className="text-green-300">Sessions Booked: {ptUsed} / {ptTotal}</span>
+                          <span className="text-gray-300">{ptLeft} remaining</span>
+                        </div>
+                        <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+                          <div
+                            className="h-full bg-green-500 transition-all"
+                            style={{ width: `${ptPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
                     {isOwner ? (
                       <div className="mt-4 flex flex-wrap gap-2">
                         <button
@@ -2577,6 +2603,21 @@ export default function Dashboard() {
                         {ptStatus === 'Pending'
                           ? 'Pending Owner Approval'
                           : 'Unlock via Personal Trainer Plan'}
+                      </button>
+                    ) : isPt && ptUnlocked && c.ptPlanId ? (
+                      <button
+                        type="button"
+                        disabled={ptLeft === 0}
+                        onClick={() => {
+                          const res = bookPtSessionCount(c.ptPlanId!)
+                          if (res.ok) showMessage('ok', `Booked session ${ptUsed + 1} of ${ptTotal} for ${c.name}!`)
+                          else showMessage('err', res.error || 'Could not book PT session.')
+                        }}
+                        className="mt-4 px-4 py-2 rounded font-semibold text-sm self-start bg-yellow-500 hover:bg-yellow-400 text-black disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        {ptLeft === 0
+                          ? `All ${ptTotal}/${ptTotal} Sessions Booked`
+                          : `Book Session (${ptUsed + 1}/${ptTotal})`}
                       </button>
                     ) : (
                       <button
@@ -2833,10 +2874,12 @@ export default function Dashboard() {
                         <div className="p-3 rounded-lg bg-yellow-500/5 border border-yellow-500/25 space-y-2">
                           <div className="flex items-center justify-between text-xs">
                             <span className="font-semibold text-yellow-400">
-                              Enable PT Sessions
+                              Enable PT Session
                             </span>
                             <span className="text-gray-300">
-                              {linkedSessions.length} / {plan.sessionCount} enabled
+                              {linkedSessions.length > 0
+                                ? `Enabled (${linkedSessions[0].seats} sessions)`
+                                : 'Not enabled'}
                             </span>
                           </div>
                           <div className="flex gap-1.5">
@@ -2968,13 +3011,20 @@ export default function Dashboard() {
                           <th className="px-4 py-2.5">Customer</th>
                           <th className="px-4 py-2.5">PT Plan / Trainer</th>
                           <th className="px-4 py-2.5">Price</th>
+                          <th className="px-4 py-2.5">Sessions Used</th>
                           <th className="px-4 py-2.5">Requested On</th>
                           <th className="px-4 py-2.5">Status</th>
                           <th className="px-4 py-2.5 text-right">Permission</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-white/10">
-                        {ptPurchases.map(p => (
+                        {ptPurchases.map(p => {
+                          const relatedPlan = ptPlans.find(pl => pl.id === p.ptPlanId)
+                          const totalSessions = Math.max(
+                            relatedPlan?.sessionsEnabled || 0,
+                            relatedPlan?.sessionCount || 1,
+                          )
+                          return (
                           <tr key={p.id}>
                             <td className="px-4 py-3">
                               <div className="font-medium">{p.memberName}</div>
@@ -2985,6 +3035,29 @@ export default function Dashboard() {
                               <div className="text-xs text-gray-400">{p.trainerName}</div>
                             </td>
                             <td className="px-4 py-3 font-semibold">₹{p.pricePaid}</td>
+                            <td className="px-4 py-3 whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => adjustPtSessionsUsed(p.id, -1)}
+                                  className="w-6 h-6 rounded bg-white/10 hover:bg-white/20 text-xs font-bold"
+                                  aria-label="Decrease sessions used"
+                                >
+                                  −
+                                </button>
+                                <span className="text-xs font-semibold text-yellow-300 min-w-[54px] text-center">
+                                  {p.sessionsUsed} / {totalSessions}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => adjustPtSessionsUsed(p.id, 1)}
+                                  className="w-6 h-6 rounded bg-white/10 hover:bg-white/20 text-xs font-bold"
+                                  aria-label="Increase sessions used"
+                                >
+                                  +
+                                </button>
+                              </div>
+                            </td>
                             <td className="px-4 py-3 text-gray-400">{p.purchasedAt}</td>
                             <td className="px-4 py-3">
                               <span
@@ -3043,7 +3116,8 @@ export default function Dashboard() {
                               </div>
                             </td>
                           </tr>
-                        ))}
+                          )
+                        })}
                       </tbody>
                     </table>
                   </div>
