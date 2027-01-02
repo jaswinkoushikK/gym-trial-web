@@ -113,8 +113,17 @@ export default function DietCustomizer({
   onRequestUnlock: () => void
   onUpdatePrice: (nextPrice: number) => void
 }) {
-  const unlocked = isOwner || status === 'Approved' || freeWithPt
-  const detailsLocked = !isOwner && !freeWithPt && (status === 'Pending' || status === 'Approved')
+  const storageKey = userEmail ? `${STORAGE_KEY}_${userEmail.toLowerCase()}` : STORAGE_KEY
+  const lockedKey = `${storageKey}_locked`
+  const [freeSubmitted, setFreeSubmitted] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(lockedKey) === 'true'
+    } catch {
+      return false
+    }
+  })
+  const unlocked = isOwner || (freeWithPt ? freeSubmitted : status === 'Approved')
+  const detailsLocked = !isOwner && (freeWithPt ? freeSubmitted : status === 'Pending' || status === 'Approved')
   const [priceDraft, setPriceDraft] = useState(String(price))
   const [editingPlan, setEditingPlan] = useState(false)
   const [showConfirm, setShowConfirm] = useState(false)
@@ -128,7 +137,6 @@ export default function DietCustomizer({
     return defaultCustomMeta
   })
   const [metaDraft, setMetaDraft] = useState<CustomDietMeta>(meta)
-  const storageKey = userEmail ? `${STORAGE_KEY}_${userEmail.toLowerCase()}` : STORAGE_KEY
   const [profile, setProfile] = useState<CustomizerProfile>(() => {
     try {
       const saved = localStorage.getItem(storageKey)
@@ -519,23 +527,29 @@ export default function DietCustomizer({
       ) : (
         <div className="rounded-xl border border-dashed border-amber-500/40 bg-black/40 p-6 flex flex-col items-center justify-center text-center">
           <div className="w-11 h-11 rounded-full bg-amber-500/10 border border-amber-500/30 flex items-center justify-center mb-2">
-            {status === 'Pending' ? (
+            {!freeWithPt && status === 'Pending' ? (
               <Clock className="w-5 h-5 text-amber-400" />
+            ) : freeWithPt ? (
+              <Unlock className="w-5 h-5 text-green-400" />
             ) : (
               <Lock className="w-5 h-5 text-amber-400" />
             )}
           </div>
           <div className="font-bold text-gray-100">
-            {status === 'Pending'
-              ? 'Waiting for Owner Permission'
-              : 'Custom Meal Plan is Locked'}
+            {freeWithPt
+              ? 'Ready to Generate Your FREE Diet Plan'
+              : status === 'Pending'
+                ? 'Waiting for Owner Permission'
+                : 'Custom Meal Plan is Locked'}
           </div>
           <p className="text-xs text-gray-400 max-w-md mt-1 mb-4">
-            {status === 'Pending'
-              ? `Your request for the Custom Personalized Diet Plan (₹${price}) has been sent to the gym owner. It will unlock as soon as the owner approves it.`
-              : `Your BMI, calorie, and macro preview above is ready. Purchase this custom plan (₹${price}) — it unlocks once approved by the gym owner.`}
+            {freeWithPt
+              ? 'Check your height, weight, age, goal, and food preference above. Once you confirm and generate your diet plan, your details will be permanently locked.'
+              : status === 'Pending'
+                ? `Your request for the Custom Personalized Diet Plan (₹${price}) has been sent to the gym owner. It will unlock as soon as the owner approves it.`
+                : `Your BMI, calorie, and macro preview above is ready. Purchase this custom plan (₹${price}) — it unlocks once approved by the gym owner.`}
           </p>
-          {status === 'Pending' ? (
+          {!freeWithPt && status === 'Pending' ? (
             <button
               type="button"
               disabled
@@ -547,12 +561,18 @@ export default function DietCustomizer({
             <button
               type="button"
               onClick={() => setShowConfirm(true)}
-              className="px-5 py-2.5 bg-yellow-500 hover:bg-yellow-400 text-black font-semibold rounded text-sm inline-flex items-center gap-2 transition-colors"
+              className={`px-5 py-2.5 font-semibold rounded text-sm inline-flex items-center gap-2 transition-colors ${
+                freeWithPt
+                  ? 'bg-green-500 hover:bg-green-400 text-black'
+                  : 'bg-yellow-500 hover:bg-yellow-400 text-black'
+              }`}
             >
               <Unlock className="w-4 h-4" />
-              {status === 'Rejected'
-                ? `Review & Request Again — ₹${price}`
-                : `Buy Custom Plan — ₹${price}`}
+              {freeWithPt
+                ? 'Confirm & Generate Free Diet Plan'
+                : status === 'Rejected'
+                  ? `Review & Request Again — ₹${price}`
+                  : `Buy Custom Plan — ₹${price}`}
             </button>
           )}
         </div>
@@ -608,7 +628,9 @@ export default function DietCustomizer({
               </div>
               <div className="flex justify-between">
                 <span className="text-gray-400">Plan Price</span>
-                <span className="font-bold text-yellow-500">₹{price}</span>
+                <span className={`font-bold ${freeWithPt ? 'text-green-400' : 'text-yellow-500'}`}>
+                  {freeWithPt ? 'FREE (Included with PT)' : `₹${price}`}
+                </span>
               </div>
             </div>
 
@@ -624,11 +646,20 @@ export default function DietCustomizer({
                 type="button"
                 onClick={() => {
                   setShowConfirm(false)
-                  onRequestUnlock()
+                  if (freeWithPt) {
+                    setFreeSubmitted(true)
+                    try {
+                      localStorage.setItem(lockedKey, 'true')
+                    } catch {
+                      // ignore storage errors
+                    }
+                  } else {
+                    onRequestUnlock()
+                  }
                 }}
                 className="flex-1 py-2.5 bg-yellow-500 hover:bg-yellow-400 text-black font-semibold rounded text-sm"
               >
-                Confirm & Submit
+                Confirm & Lock Details
               </button>
             </div>
           </div>
