@@ -62,6 +62,8 @@ export interface GymClass {
   dur: number
   seats: number
   desc: string
+  isPersonalTraining?: boolean
+  ptPlanId?: number | null
 }
 
 export interface TrainerBooking {
@@ -153,6 +155,29 @@ export interface DietPlanPurchase {
   status: DietPurchaseStatus
 }
 
+export interface PtPlan {
+  id: number
+  name: string
+  trainerName: string
+  price: number
+  durationDays: number
+  sessionCount: number
+  desc: string
+  features: string[]
+}
+
+export interface PtPurchase {
+  id: number
+  ptPlanId: number
+  ptPlanName: string
+  trainerName: string
+  pricePaid: number
+  memberName: string
+  memberEmail: string
+  purchasedAt: string
+  status: DietPurchaseStatus
+}
+
 export interface ActionResult {
   ok: boolean
   error?: string
@@ -182,6 +207,8 @@ const STORAGE_KEYS = {
   members: 'ironvault_members',
   dietPlans: 'ironvault_diet_plans',
   dietPlanPurchases: 'ironvault_diet_plan_purchases',
+  ptPlans: 'ironvault_pt_plans',
+  ptPurchases: 'ironvault_pt_purchases',
 } as const
 
 export const OWNER_EMAIL = (import.meta.env.VITE_OWNER_EMAIL || 'owner@ironvault.fit').toLowerCase()
@@ -252,6 +279,56 @@ const defaultDietPlans: DietPlan[] = [
 
 const defaultDietPlanPurchases: DietPlanPurchase[] = []
 
+const defaultPtPlans: PtPlan[] = [
+  {
+    id: 1,
+    name: '1-on-1 Strength Mastery',
+    trainerName: 'Vikram Rao',
+    price: 4999,
+    durationDays: 30,
+    sessionCount: 12,
+    desc: 'Dedicated personal coaching for powerlifting, hypertrophy, and form correction.',
+    features: [
+      '12 private 1-on-1 training sessions',
+      'Weekly strength progress tracking',
+      'Custom progressive overload program',
+      'Priority slot booking with Vikram Rao',
+    ],
+  },
+  {
+    id: 2,
+    name: 'Total Transformation PT',
+    trainerName: 'Arjun Mehta',
+    price: 6499,
+    durationDays: 30,
+    sessionCount: 16,
+    desc: 'High-intensity fat loss and conditioning with a dedicated coach.',
+    features: [
+      '16 private 1-on-1 HIIT & cardio sessions',
+      'Bi-weekly body composition checks',
+      'Daily accountability check-ins',
+      'Priority slot booking with Arjun Mehta',
+    ],
+  },
+  {
+    id: 3,
+    name: 'Mobility & Yoga Coaching',
+    trainerName: 'Priya Nair',
+    price: 3999,
+    durationDays: 30,
+    sessionCount: 10,
+    desc: 'Private posture, flexibility, and mindful recovery sessions.',
+    features: [
+      '10 private 1-on-1 yoga & mobility sessions',
+      'Joint & posture assessment',
+      'Guided breathwork & recovery routines',
+      'Flexible morning/evening timing',
+    ],
+  },
+]
+
+const defaultPtPurchases: PtPurchase[] = []
+
 function readJson<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key)
@@ -321,6 +398,8 @@ interface GymContextValue {
   notifications: NotificationItem[]
   dietPlans: DietPlan[]
   dietPlanPurchases: DietPlanPurchase[]
+  ptPlans: PtPlan[]
+  ptPurchases: PtPurchase[]
   customDietPrice: number
   refreshData: () => Promise<void>
   login: (email: string, password: string) => ActionResult & { user?: User }
@@ -375,6 +454,13 @@ interface GymContextValue {
   updateDietPurchaseStatus: (purchaseId: number, status: DietPurchaseStatus) => ActionResult
   getDietPlanStatus: (dietPlanId: number | null) => DietPurchaseStatus | 'None'
   hasPurchasedDietPlan: (dietPlanId: number) => boolean
+  addPtPlan: (plan: Omit<PtPlan, 'id'>) => ActionResult
+  updatePtPlan: (id: number, patch: Partial<Omit<PtPlan, 'id'>>) => ActionResult
+  deletePtPlan: (id: number) => ActionResult
+  requestPtPlan: (ptPlanId: number) => ActionResult
+  updatePtPurchaseStatus: (purchaseId: number, status: DietPurchaseStatus) => ActionResult
+  getPtPlanStatus: (ptPlanId: number) => DietPurchaseStatus | 'None'
+  hasApprovedPtAccess: (ptPlanId?: number | null) => boolean
 }
 
 const GymContext = createContext<GymContextValue | null>(null)
@@ -421,6 +507,12 @@ export function GymProvider({ children }: { children: ReactNode }) {
   const [customDietPrice, setCustomDietPrice] = useState<number>(() =>
     readJson<number>('ironvault_custom_diet_price', 1499),
   )
+  const [ptPlans, setPtPlans] = useState<PtPlan[]>(() =>
+    readJson<PtPlan[]>(STORAGE_KEYS.ptPlans, defaultPtPlans),
+  )
+  const [ptPurchases, setPtPurchases] = useState<PtPurchase[]>(() =>
+    readJson<PtPurchase[]>(STORAGE_KEYS.ptPurchases, defaultPtPurchases),
+  )
 
   const isOwner = user?.role === 'owner' && user.email.toLowerCase() === OWNER_EMAIL
 
@@ -446,6 +538,8 @@ export function GymProvider({ children }: { children: ReactNode }) {
       notifRes,
       dietRes,
       dietPurchasesRes,
+      ptPlansRes,
+      ptPurchasesRes,
     ] = await Promise.all([
       client.from('plans').select('*').order('price', { ascending: true }),
       client.from('trainers').select('*').order('id', { ascending: true }),
@@ -459,6 +553,8 @@ export function GymProvider({ children }: { children: ReactNode }) {
       client.from('notifications').select('*').order('id', { ascending: false }),
       client.from('diet_plans').select('*').order('id', { ascending: true }),
       client.from('diet_plan_purchases').select('*').order('id', { ascending: false }),
+      client.from('pt_plans').select('*').order('id', { ascending: true }),
+      client.from('pt_purchases').select('*').order('id', { ascending: false }),
     ])
 
     const anyOk =
@@ -505,6 +601,8 @@ export function GymProvider({ children }: { children: ReactNode }) {
           dur: Number(c.duration_min),
           seats: Number(c.seats),
           desc: c.description || '',
+          isPersonalTraining: Boolean(c.is_personal_training),
+          ptPlanId: c.pt_plan_id === null || c.pt_plan_id === undefined ? null : Number(c.pt_plan_id),
         })),
       )
     }
@@ -633,6 +731,35 @@ export function GymProvider({ children }: { children: ReactNode }) {
         })),
       )
     }
+    if (!ptPlansRes.error && ptPlansRes.data) {
+      setPtPlans(
+        ptPlansRes.data.map(p => ({
+          id: Number(p.id),
+          name: p.name,
+          trainerName: p.trainer_name,
+          price: Number(p.price),
+          durationDays: Number(p.duration_days || 30),
+          sessionCount: Number(p.session_count || 12),
+          desc: p.description || '',
+          features: Array.isArray(p.features) ? p.features : [],
+        })),
+      )
+    }
+    if (!ptPurchasesRes.error && ptPurchasesRes.data) {
+      setPtPurchases(
+        ptPurchasesRes.data.map(p => ({
+          id: Number(p.id),
+          ptPlanId: Number(p.pt_plan_id),
+          ptPlanName: p.pt_plan_name,
+          trainerName: p.trainer_name || '',
+          pricePaid: Number(p.price_paid || 0),
+          memberName: p.member_name,
+          memberEmail: p.member_email,
+          purchasedAt: p.purchased_at,
+          status: (p.status as DietPurchaseStatus) || 'Pending',
+        })),
+      )
+    }
   }
 
   // Initial hydrate + auto-refresh from Supabase Postgres
@@ -711,6 +838,14 @@ export function GymProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     localStorage.setItem('ironvault_custom_diet_price', JSON.stringify(customDietPrice))
   }, [customDietPrice])
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.ptPlans, JSON.stringify(ptPlans))
+  }, [ptPlans])
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.ptPurchases, JSON.stringify(ptPurchases))
+  }, [ptPurchases])
 
   const login = (emailInput: string, password: string): ActionResult & { user?: User } => {
     const email = emailInput.trim().toLowerCase()
@@ -1404,6 +1539,21 @@ export function GymProvider({ children }: { children: ReactNode }) {
     const cls = classes.find(c => c.id === classId)
     if (!cls) return { ok: false, error: 'Class not found.' }
 
+    if (cls.isPersonalTraining && !isOwner) {
+      const hasAccess = ptPurchases.some(
+        p =>
+          p.status === 'Approved' &&
+          p.memberEmail.toLowerCase() === user.email.toLowerCase() &&
+          (cls.ptPlanId ? p.ptPlanId === cls.ptPlanId : true),
+      )
+      if (!hasAccess) {
+        return {
+          ok: false,
+          error: 'This Personal Trainer session is locked. Purchase the Personal Trainer plan and wait for owner approval.',
+        }
+      }
+    }
+
     const existing = sessionBookings.find(
       b => b.classId === classId && b.memberEmail.toLowerCase() === user.email.toLowerCase(),
     )
@@ -2022,6 +2172,207 @@ export function GymProvider({ children }: { children: ReactNode }) {
     return { ok: true }
   }
 
+  const getPtPlanStatus = (ptPlanId: number): DietPurchaseStatus | 'None' => {
+    if (!user) return 'None'
+    if (isOwner) return 'Approved'
+    const record = ptPurchases.find(
+      p => p.ptPlanId === ptPlanId && p.memberEmail.toLowerCase() === user.email.toLowerCase(),
+    )
+    return record?.status || 'None'
+  }
+
+  const hasApprovedPtAccess = (ptPlanId?: number | null) => {
+    if (!user) return false
+    if (isOwner) return true
+    return ptPurchases.some(
+      p =>
+        p.status === 'Approved' &&
+        p.memberEmail.toLowerCase() === user.email.toLowerCase() &&
+        (ptPlanId ? p.ptPlanId === ptPlanId : true),
+    )
+  }
+
+  const addPtPlan = (plan: Omit<PtPlan, 'id'>): ActionResult => {
+    const denied = requireOwner('personal trainer plans')
+    if (denied) return denied
+    if (!plan.name.trim() || !plan.trainerName.trim() || !plan.price || plan.price <= 0) {
+      return { ok: false, error: 'Plan name, trainer name, and positive price are required.' }
+    }
+    const tempId = Date.now()
+    const nextPlan: PtPlan = {
+      id: tempId,
+      name: plan.name.trim(),
+      trainerName: plan.trainerName.trim(),
+      price: Math.max(1, Math.round(Number(plan.price))),
+      durationDays: Math.max(1, Math.round(Number(plan.durationDays) || 30)),
+      sessionCount: Math.max(1, Math.round(Number(plan.sessionCount) || 12)),
+      desc: plan.desc.trim(),
+      features: plan.features.map(f => f.trim()).filter(Boolean),
+    }
+    setPtPlans(prev => [...prev, nextPlan])
+
+    if (supabase) {
+      supabase
+        .from('pt_plans')
+        .insert({
+          name: nextPlan.name,
+          trainer_name: nextPlan.trainerName,
+          price: nextPlan.price,
+          duration_days: nextPlan.durationDays,
+          session_count: nextPlan.sessionCount,
+          description: nextPlan.desc,
+          features: nextPlan.features,
+        })
+        .select('id')
+        .single()
+        .then(({ data, error }) => {
+          syncError('addPtPlan', error)
+          if (data?.id) {
+            setPtPlans(prev => prev.map(p => (p.id === tempId ? { ...p, id: Number(data.id) } : p)))
+          }
+        })
+    }
+    return { ok: true }
+  }
+
+  const updatePtPlan = (id: number, patch: Partial<Omit<PtPlan, 'id'>>): ActionResult => {
+    const denied = requireOwner('personal trainer plans')
+    if (denied) return denied
+    const target = ptPlans.find(p => p.id === id)
+    if (!target) return { ok: false, error: 'Personal trainer plan not found.' }
+    const updated: PtPlan = {
+      ...target,
+      ...patch,
+      name: patch.name !== undefined ? patch.name.trim() : target.name,
+      trainerName: patch.trainerName !== undefined ? patch.trainerName.trim() : target.trainerName,
+      price: patch.price !== undefined ? Math.max(1, Math.round(Number(patch.price))) : target.price,
+      durationDays:
+        patch.durationDays !== undefined
+          ? Math.max(1, Math.round(Number(patch.durationDays) || target.durationDays))
+          : target.durationDays,
+      sessionCount:
+        patch.sessionCount !== undefined
+          ? Math.max(1, Math.round(Number(patch.sessionCount) || target.sessionCount))
+          : target.sessionCount,
+      desc: patch.desc !== undefined ? patch.desc.trim() : target.desc,
+      features:
+        patch.features !== undefined
+          ? patch.features.map(f => f.trim()).filter(Boolean)
+          : target.features,
+    }
+    setPtPlans(prev => prev.map(p => (p.id === id ? updated : p)))
+
+    if (supabase) {
+      supabase
+        .from('pt_plans')
+        .update({
+          name: updated.name,
+          trainer_name: updated.trainerName,
+          price: updated.price,
+          duration_days: updated.durationDays,
+          session_count: updated.sessionCount,
+          description: updated.desc,
+          features: updated.features,
+        })
+        .eq('id', id)
+        .then(({ error }) => syncError('updatePtPlan', error))
+    }
+    return { ok: true }
+  }
+
+  const deletePtPlan = (id: number): ActionResult => {
+    const denied = requireOwner('personal trainer plans')
+    if (denied) return denied
+    setPtPlans(prev => prev.filter(p => p.id !== id))
+    setPtPurchases(prev => prev.filter(p => p.ptPlanId !== id))
+    if (supabase) {
+      supabase
+        .from('pt_plans')
+        .delete()
+        .eq('id', id)
+        .then(({ error }) => syncError('deletePtPlan', error))
+    }
+    return { ok: true }
+  }
+
+  const requestPtPlan = (ptPlanId: number): ActionResult => {
+    if (!user) return { ok: false, error: 'Please log in to purchase a Personal Trainer plan.' }
+    const plan = ptPlans.find(p => p.id === ptPlanId)
+    if (!plan) return { ok: false, error: 'Personal Trainer plan not found.' }
+    const existing = ptPurchases.find(
+      p => p.ptPlanId === ptPlanId && p.memberEmail.toLowerCase() === user.email.toLowerCase(),
+    )
+    if (existing && existing.status === 'Approved') return { ok: true }
+    if (existing && existing.status === 'Pending') {
+      return { ok: false, error: 'Your Personal Trainer request is already pending owner approval.' }
+    }
+    const purchasedAt = new Date().toISOString().slice(0, 10)
+    const tempId = Date.now()
+    const nextPurchase: PtPurchase = {
+      id: tempId,
+      ptPlanId: plan.id,
+      ptPlanName: plan.name,
+      trainerName: plan.trainerName,
+      pricePaid: plan.price,
+      memberName: user.name,
+      memberEmail: user.email,
+      purchasedAt,
+      status: 'Pending',
+    }
+    setPtPurchases(prev => [
+      nextPurchase,
+      ...prev.filter(
+        p => !(p.ptPlanId === ptPlanId && p.memberEmail.toLowerCase() === user.email.toLowerCase()),
+      ),
+    ])
+
+    if (supabase) {
+      supabase
+        .from('pt_purchases')
+        .upsert(
+          {
+            pt_plan_id: nextPurchase.ptPlanId,
+            pt_plan_name: nextPurchase.ptPlanName,
+            trainer_name: nextPurchase.trainerName,
+            price_paid: nextPurchase.pricePaid,
+            member_name: nextPurchase.memberName,
+            member_email: nextPurchase.memberEmail,
+            purchased_at: nextPurchase.purchasedAt,
+            status: 'Pending',
+          },
+          { onConflict: 'pt_plan_id,member_email' },
+        )
+        .select('id')
+        .single()
+        .then(({ data, error }) => {
+          syncError('requestPtPlan', error)
+          if (data?.id) {
+            setPtPurchases(prev =>
+              prev.map(p => (p.id === tempId ? { ...p, id: Number(data.id) } : p)),
+            )
+          }
+        })
+    }
+    return { ok: true }
+  }
+
+  const updatePtPurchaseStatus = (
+    purchaseId: number,
+    status: DietPurchaseStatus,
+  ): ActionResult => {
+    const denied = requireOwner('personal trainer approvals')
+    if (denied) return denied
+    setPtPurchases(prev => prev.map(p => (p.id === purchaseId ? { ...p, status } : p)))
+    if (supabase) {
+      supabase
+        .from('pt_purchases')
+        .update({ status })
+        .eq('id', purchaseId)
+        .then(({ error }) => syncError('updatePtPurchaseStatus', error))
+    }
+    return { ok: true }
+  }
+
   return (
     <GymContext.Provider
       value={{
@@ -2041,6 +2392,8 @@ export function GymProvider({ children }: { children: ReactNode }) {
         notifications,
         dietPlans,
         dietPlanPurchases,
+        ptPlans,
+        ptPurchases,
         customDietPrice,
         refreshData: fetchAllFromSupabase,
         login,
@@ -2083,6 +2436,13 @@ export function GymProvider({ children }: { children: ReactNode }) {
         updateDietPurchaseStatus,
         getDietPlanStatus,
         hasPurchasedDietPlan,
+        addPtPlan,
+        updatePtPlan,
+        deletePtPlan,
+        requestPtPlan,
+        updatePtPurchaseStatus,
+        getPtPlanStatus,
+        hasApprovedPtAccess,
       }}
     >
       {children}

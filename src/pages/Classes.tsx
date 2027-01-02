@@ -1,10 +1,19 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Plus } from 'lucide-react'
+import { Lock, Plus, Unlock } from 'lucide-react'
 import { useGym } from '../context/GymContext'
 
 export default function Classes() {
-  const { user, isOwner, classes, bookedClassIds, sessionBookings, toggleClassBooking } = useGym()
+  const {
+    user,
+    isOwner,
+    classes,
+    bookedClassIds,
+    sessionBookings,
+    toggleClassBooking,
+    hasApprovedPtAccess,
+    getPtPlanStatus,
+  } = useGym()
   const nav = useNavigate()
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
 
@@ -52,25 +61,64 @@ export default function Classes() {
           const bookedCount = sessionBookings.filter(b => b.classId === c.id).length
           const emptyCount = Math.max(0, c.seats - bookedCount)
           const isFull = !isBooked && emptyCount === 0
+          const isPt = Boolean(c.isPersonalTraining)
+          const ptUnlocked = !isPt || hasApprovedPtAccess(c.ptPlanId)
+          const ptStatus = isPt && c.ptPlanId ? getPtPlanStatus(c.ptPlanId) : 'None'
+
           return (
-            <div key={c.id} className="bg-white/5 p-6 rounded-xl border border-white/10">
+            <div
+              key={c.id}
+              className={`bg-white/5 p-6 rounded-xl border flex flex-col ${
+                isPt && !ptUnlocked
+                  ? 'border-amber-500/40'
+                  : isPt && ptUnlocked
+                    ? 'border-green-500/40'
+                    : 'border-white/10'
+              }`}
+            >
               <div className="flex justify-between items-start gap-2">
-                <h3 className="text-xl font-bold">{c.name}</h3>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-xl font-bold">{c.name}</h3>
+                  {isPt && !isOwner && !ptUnlocked && (
+                    <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold border border-amber-500/30">
+                      <Lock className="w-3 h-3" />
+                      {ptStatus === 'Pending' ? 'Pending Approval' : 'PT Locked'}
+                    </span>
+                  )}
+                  {isPt && (isOwner || ptUnlocked) && (
+                    <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-green-500/20 text-green-300 font-semibold border border-green-500/30">
+                      <Unlock className="w-3 h-3" />
+                      Personal Training
+                    </span>
+                  )}
+                </div>
                 <span className="text-yellow-500 text-sm shrink-0">
                   {bookedCount}/{c.seats} booked • {emptyCount} empty
                 </span>
               </div>
               <p className="text-gray-400 text-sm mt-1">{c.trainer} • {c.date} {c.time} • {c.dur} min</p>
-              <p className="text-gray-300 text-sm mt-2">{c.desc}</p>
-              <button
-                disabled={isFull}
-                onClick={() => handleToggle(c.id, c.name, isBooked)}
-                className={`mt-4 px-4 py-2 rounded font-semibold disabled:opacity-50 disabled:cursor-not-allowed ${
-                  isBooked ? 'bg-red-500 text-white' : 'bg-yellow-500 text-black'
-                }`}
-              >
-                {isBooked ? 'Cancel' : isFull ? 'Full' : 'Book'}
-              </button>
+              <p className="text-gray-300 text-sm mt-2 flex-1">{c.desc}</p>
+              {isPt && !isOwner && !ptUnlocked ? (
+                <Link
+                  to={user ? '/dashboard?tab=pt' : '/login'}
+                  className="mt-4 self-start px-4 py-2 rounded font-semibold text-sm bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 inline-flex items-center gap-2"
+                >
+                  <Lock className="w-4 h-4" />
+                  {ptStatus === 'Pending'
+                    ? 'Pending Owner Approval'
+                    : 'Unlock via Personal Trainer Plan'}
+                </Link>
+              ) : (
+                <button
+                  disabled={isFull}
+                  onClick={() => handleToggle(c.id, c.name, isBooked)}
+                  className={`mt-4 self-start px-4 py-2 rounded font-semibold disabled:opacity-50 disabled:cursor-not-allowed ${
+                    isBooked ? 'bg-red-500 text-white' : 'bg-yellow-500 text-black'
+                  }`}
+                >
+                  {isBooked ? 'Cancel' : isFull ? 'Full' : 'Book'}
+                </button>
+              )}
             </div>
           )
         })}

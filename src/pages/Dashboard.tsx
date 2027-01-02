@@ -32,6 +32,7 @@ import type {
   DietPlan,
   EquipmentItem,
   GymClass,
+  PtPlan,
   SubscriptionPlan,
   Trainer,
   TrainerAttendanceStatus,
@@ -43,6 +44,7 @@ type SectionId =
   | 'membership'
   | 'bookings'
   | 'trainers'
+  | 'pt'
   | 'subscriptions'
   | 'equipment'
   | 'sessions'
@@ -63,6 +65,7 @@ const NAV_ITEMS: {
   { id: 'membership', label: 'Membership', icon: ShieldCheck, memberOnly: true },
   { id: 'bookings', label: 'Bookings', icon: ClipboardList },
   { id: 'trainers', label: 'Trainers', icon: Users, ownerBadge: true },
+  { id: 'pt', label: 'Personal Trainer', icon: ShieldCheck },
   { id: 'subscriptions', label: 'Subscriptions', icon: Crown, ownerBadge: true },
   { id: 'equipment', label: 'Equipment', icon: Wrench, ownerBadge: true },
   { id: 'sessions', label: 'Sessions', icon: Dumbbell },
@@ -81,6 +84,16 @@ const emptyTrainerForm = {
   rating: '4.8',
   bio: '',
   img: 'https://images.unsplash.com/photo-1567013127542-490d757e51fc?w=400',
+}
+
+const emptyPtForm = {
+  name: '',
+  trainerName: '',
+  price: '',
+  durationDays: '30',
+  sessionCount: '12',
+  desc: '',
+  features: '',
 }
 
 const emptyDietForm = {
@@ -141,6 +154,8 @@ export default function Dashboard() {
     notifications,
     dietPlans,
     dietPlanPurchases,
+    ptPlans,
+    ptPurchases,
     customDietPrice,
     refreshData,
     logout,
@@ -180,6 +195,13 @@ export default function Dashboard() {
     updateDietPurchaseStatus,
     getDietPlanStatus,
     hasPurchasedDietPlan,
+    addPtPlan,
+    updatePtPlan,
+    deletePtPlan,
+    requestPtPlan,
+    updatePtPurchaseStatus,
+    getPtPlanStatus,
+    hasApprovedPtAccess,
   } = useGym()
 
   const nav = useNavigate()
@@ -216,6 +238,9 @@ export default function Dashboard() {
   const [editingDietId, setEditingDietId] = useState<number | 'new' | null>(null)
   const [dietForm, setDietForm] = useState(emptyDietForm)
 
+  const [editingPtId, setEditingPtId] = useState<number | 'new' | null>(null)
+  const [ptForm, setPtForm] = useState(emptyPtForm)
+
   useEffect(() => {
     if (!user) {
       nav('/login', { replace: true })
@@ -231,7 +256,9 @@ export default function Dashboard() {
       id === 'overview' ||
       id === 'attendance' ||
       id === 'notifications' ||
-      id === 'diet'
+      id === 'diet' ||
+      id === 'pt' ||
+      id === 'sessions'
     ) {
       refreshData()
     }
@@ -672,6 +699,85 @@ export default function Dashboard() {
       if (editingDietId === plan.id) setEditingDietId(null)
     } else {
       showMessage('err', res.error || 'Action denied.')
+    }
+  }
+
+  const openNewPt = () => {
+    setPtForm({
+      ...emptyPtForm,
+      trainerName: trainers[0]?.name || '',
+    })
+    setEditingPtId('new')
+    setFeedback(null)
+  }
+
+  const openEditPt = (plan: PtPlan) => {
+    setPtForm({
+      name: plan.name,
+      trainerName: plan.trainerName,
+      price: String(plan.price),
+      durationDays: String(plan.durationDays),
+      sessionCount: String(plan.sessionCount),
+      desc: plan.desc,
+      features: plan.features.join('\n'),
+    })
+    setEditingPtId(plan.id)
+    setFeedback(null)
+  }
+
+  const handlePtSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    const payload = {
+      name: ptForm.name,
+      trainerName: ptForm.trainerName,
+      price: Number(ptForm.price),
+      durationDays: Math.max(1, Number(ptForm.durationDays) || 30),
+      sessionCount: Math.max(1, Number(ptForm.sessionCount) || 12),
+      desc: ptForm.desc,
+      features: ptForm.features
+        .split('\n')
+        .map(f => f.trim())
+        .filter(Boolean),
+    }
+    const res =
+      editingPtId === 'new'
+        ? addPtPlan(payload)
+        : editingPtId !== null
+          ? updatePtPlan(editingPtId, payload)
+          : { ok: false, error: 'Nothing selected to save.' }
+
+    if (res.ok) {
+      showMessage(
+        'ok',
+        editingPtId === 'new'
+          ? `Added Personal Trainer plan "${payload.name}".`
+          : `Updated Personal Trainer plan "${payload.name}".`,
+      )
+      setEditingPtId(null)
+    } else {
+      showMessage('err', res.error || 'Action denied.')
+    }
+  }
+
+  const handleDeletePt = (plan: PtPlan) => {
+    const res = deletePtPlan(plan.id)
+    if (res.ok) {
+      showMessage('ok', `Deleted Personal Trainer plan "${plan.name}".`)
+      if (editingPtId === plan.id) setEditingPtId(null)
+    } else {
+      showMessage('err', res.error || 'Action denied.')
+    }
+  }
+
+  const handleRequestPt = (plan: PtPlan) => {
+    const res = requestPtPlan(plan.id)
+    if (res.ok) {
+      showMessage(
+        'ok',
+        `Request sent for "${plan.name}". Its private sessions in the Sessions tab will unlock once approved by the owner.`,
+      )
+    } else {
+      showMessage('err', res.error || 'Could not request Personal Trainer plan.')
     }
   }
 
@@ -2371,10 +2477,36 @@ export default function Dashboard() {
                 const isBooked = bookedClassIds.includes(c.id)
                 const bookedCount = sessionBookings.filter(b => b.classId === c.id).length
                 const emptyCount = Math.max(0, c.seats - bookedCount)
+                const isPt = Boolean(c.isPersonalTraining)
+                const ptUnlocked = !isPt || hasApprovedPtAccess(c.ptPlanId)
+                const ptStatus = isPt && c.ptPlanId ? getPtPlanStatus(c.ptPlanId) : 'None'
                 return (
-                  <div key={c.id} className="bg-white/5 p-5 rounded-xl border border-white/10 flex flex-col">
+                  <div
+                    key={c.id}
+                    className={`bg-white/5 p-5 rounded-xl border flex flex-col ${
+                      isPt && !isOwner && !ptUnlocked
+                        ? 'border-amber-500/40'
+                        : isPt && ptUnlocked
+                          ? 'border-green-500/40'
+                          : 'border-white/10'
+                    }`}
+                  >
                     <div className="flex justify-between items-start gap-2">
-                      <h3 className="text-lg font-bold">{c.name}</h3>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-lg font-bold">{c.name}</h3>
+                        {isPt && !isOwner && !ptUnlocked && (
+                          <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold border border-amber-500/30">
+                            <Lock className="w-3 h-3" />
+                            {ptStatus === 'Pending' ? 'Pending Approval' : 'PT Locked'}
+                          </span>
+                        )}
+                        {isPt && (isOwner || ptUnlocked) && (
+                          <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-green-500/20 text-green-300 font-semibold border border-green-500/30">
+                            <Unlock className="w-3 h-3" />
+                            Personal Training
+                          </span>
+                        )}
+                      </div>
                       <span className="text-xs px-2 py-0.5 rounded bg-white/10 text-yellow-500 shrink-0">
                         {bookedCount}/{c.seats} booked • {emptyCount} empty
                       </span>
@@ -2416,6 +2548,17 @@ export default function Dashboard() {
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
+                    ) : isPt && !ptUnlocked ? (
+                      <button
+                        type="button"
+                        onClick={() => selectTab('pt')}
+                        className="mt-4 px-4 py-2 rounded font-semibold text-sm self-start bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 inline-flex items-center gap-2"
+                      >
+                        <Lock className="w-4 h-4" />
+                        {ptStatus === 'Pending'
+                          ? 'Pending Owner Approval'
+                          : 'Unlock via Personal Trainer Plan'}
+                      </button>
                     ) : (
                       <button
                         type="button"
@@ -2437,6 +2580,383 @@ export default function Dashboard() {
                 )
               })}
             </div>
+          </div>
+        )}
+
+        {active === 'pt' && (
+          <div className="space-y-8">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h1 className="text-2xl font-bold flex items-center gap-2">
+                  <ShieldCheck className="w-6 h-6 text-yellow-500" />
+                  {isOwner ? 'Personal Trainer Plans & Approvals' : 'Personal Trainer Plans'}
+                </h1>
+                <p className="text-gray-400 text-sm mt-1">
+                  {isOwner
+                    ? 'Manage Personal Trainer packages and approve customer requests to unlock their private PT sessions inside the Sessions tab.'
+                    : 'Purchase a Personal Trainer plan to unlock private 1-on-1 sessions in the Sessions section (unlocked after owner approval).'}
+                </p>
+              </div>
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={openNewPt}
+                  className="px-4 py-2 bg-yellow-500 hover:bg-yellow-400 text-black font-semibold rounded text-sm flex items-center gap-2"
+                >
+                  <Plus className="w-4 h-4" />
+                  Add PT Plan
+                </button>
+              )}
+            </div>
+
+            {isOwner && editingPtId !== null && (
+              <form
+                onSubmit={handlePtSubmit}
+                className="bg-white/5 border border-yellow-500/40 rounded-xl p-5 space-y-4"
+              >
+                <div className="flex items-center justify-between">
+                  <h2 className="font-bold text-lg">
+                    {editingPtId === 'new' ? 'Add Personal Trainer Plan' : 'Edit Personal Trainer Plan'}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setEditingPtId(null)}
+                    className="text-gray-400 hover:text-white"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+                <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="lg:col-span-2">
+                    <label className="block text-xs text-gray-400 mb-1">Plan Name</label>
+                    <input
+                      required
+                      value={ptForm.name}
+                      onChange={e => setPtForm({ ...ptForm, name: e.target.value })}
+                      placeholder="e.g. 1-on-1 Strength Mastery"
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Trainer</label>
+                    <input
+                      required
+                      list="pt-trainer-names"
+                      value={ptForm.trainerName}
+                      onChange={e => setPtForm({ ...ptForm, trainerName: e.target.value })}
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                    <datalist id="pt-trainer-names">
+                      {trainers.map(t => (
+                        <option key={t.id} value={t.name} />
+                      ))}
+                    </datalist>
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Price (₹)</label>
+                    <input
+                      required
+                      type="number"
+                      min={1}
+                      value={ptForm.price}
+                      onChange={e => setPtForm({ ...ptForm, price: e.target.value })}
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Duration (days)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={ptForm.durationDays}
+                      onChange={e => setPtForm({ ...ptForm, durationDays: e.target.value })}
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Private Sessions Count</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={ptForm.sessionCount}
+                      onChange={e => setPtForm({ ...ptForm, sessionCount: e.target.value })}
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs text-gray-400 mb-1">Short Description</label>
+                    <input
+                      value={ptForm.desc}
+                      onChange={e => setPtForm({ ...ptForm, desc: e.target.value })}
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">Features (one per line)</label>
+                  <textarea
+                    rows={4}
+                    value={ptForm.features}
+                    onChange={e => setPtForm({ ...ptForm, features: e.target.value })}
+                    className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                  />
+                </div>
+                <div className="flex gap-3">
+                  <button
+                    type="submit"
+                    className="px-5 py-2 bg-yellow-500 text-black font-semibold rounded text-sm hover:bg-yellow-400"
+                  >
+                    {editingPtId === 'new' ? 'Create PT Plan' : 'Save Changes'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingPtId(null)}
+                    className="px-5 py-2 border border-white/20 rounded text-sm"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {ptPlans.map(plan => {
+                const status = getPtPlanStatus(plan.id)
+                const unlocked = hasApprovedPtAccess(plan.id)
+                const linkedSessions = classes.filter(c => c.isPersonalTraining && c.ptPlanId === plan.id)
+                const approvedCount = ptPurchases.filter(
+                  p => p.ptPlanId === plan.id && p.status === 'Approved',
+                ).length
+
+                return (
+                  <div
+                    key={plan.id}
+                    className={`bg-white/5 rounded-xl border p-5 flex flex-col ${
+                      unlocked
+                        ? 'border-green-500/40'
+                        : status === 'Pending'
+                          ? 'border-amber-500/40'
+                          : 'border-white/10'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2 mb-2">
+                      <div>
+                        <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-yellow-500/20 text-yellow-400 font-semibold">
+                          Coach: {plan.trainerName}
+                        </span>
+                        <h3 className="text-lg font-bold mt-2">{plan.name}</h3>
+                      </div>
+                      {isOwner ? (
+                        <span className="text-xs px-2 py-0.5 rounded bg-white/10 text-gray-300 shrink-0">
+                          {approvedCount} active
+                        </span>
+                      ) : unlocked ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-green-500/20 text-green-300 font-semibold shrink-0">
+                          <Unlock className="w-3 h-3" />
+                          Unlocked
+                        </span>
+                      ) : status === 'Pending' ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold shrink-0">
+                          Pending
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-white/10 text-gray-300 font-semibold shrink-0">
+                          <Lock className="w-3 h-3 text-yellow-500" />
+                          Locked
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-baseline gap-2 my-2">
+                      <span className="text-2xl font-bold text-yellow-500">₹{plan.price}</span>
+                      <span className="text-xs text-gray-400">
+                        • {plan.sessionCount} sessions • {plan.durationDays} days
+                      </span>
+                    </div>
+                    <p className="text-sm text-gray-300 mb-4">{plan.desc}</p>
+
+                    <ul className="space-y-1.5 text-xs text-gray-200 mb-4">
+                      {plan.features.map((f, idx) => (
+                        <li key={idx} className="flex items-center gap-1.5">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-yellow-500 shrink-0" />
+                          <span>{f}</span>
+                        </li>
+                      ))}
+                    </ul>
+
+                    {linkedSessions.length > 0 && (
+                      <div className="mb-4 p-3 rounded-lg bg-black/30 border border-white/10 text-xs">
+                        <div className="font-semibold text-gray-300 mb-1.5 flex items-center gap-1.5">
+                          {unlocked ? (
+                            <Unlock className="w-3.5 h-3.5 text-green-400" />
+                          ) : (
+                            <Lock className="w-3.5 h-3.5 text-amber-400" />
+                          )}
+                          Linked Sessions ({unlocked ? 'Unlocked' : 'Locked in Sessions'})
+                        </div>
+                        {linkedSessions.map(s => (
+                          <div key={s.id} className="text-gray-400">
+                            • {s.name} ({s.date} {s.time})
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {isOwner ? (
+                      <div className="flex gap-2 mt-auto">
+                        <button
+                          type="button"
+                          onClick={() => openEditPt(plan)}
+                          className="flex-1 py-2 bg-white/10 hover:bg-white/20 rounded text-sm flex items-center justify-center gap-1.5"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePt(plan)}
+                          className="px-3 py-2 bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded text-sm"
+                          aria-label={`Delete ${plan.name}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ) : unlocked ? (
+                      <button
+                        type="button"
+                        onClick={() => selectTab('sessions')}
+                        className="mt-auto w-full py-2.5 bg-green-500/20 hover:bg-green-500/30 text-green-300 border border-green-500/30 font-semibold rounded text-sm"
+                      >
+                        Go to Unlocked Sessions →
+                      </button>
+                    ) : status === 'Pending' ? (
+                      <button
+                        type="button"
+                        disabled
+                        className="mt-auto w-full py-2.5 bg-amber-500/20 border border-amber-500/30 text-amber-300 font-semibold rounded text-sm cursor-not-allowed"
+                      >
+                        Pending Owner Approval...
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleRequestPt(plan)}
+                        className="mt-auto w-full py-2.5 bg-yellow-500 hover:bg-yellow-400 text-black font-semibold rounded text-sm flex items-center justify-center gap-2 transition-colors"
+                      >
+                        <Unlock className="w-4 h-4" />
+                        {status === 'Rejected'
+                          ? `Request Again — ₹${plan.price}`
+                          : `Buy PT Plan — ₹${plan.price}`}
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+
+            {isOwner && (
+              <div className="bg-white/5 rounded-xl border border-white/10 overflow-hidden">
+                <div className="px-4 py-3 border-b border-white/10 font-bold text-sm flex flex-wrap items-center justify-between gap-2">
+                  <span>Personal Trainer Requests & Approvals</span>
+                  <span className="text-xs font-normal text-gray-400">
+                    {ptPurchases.filter(p => p.status === 'Pending').length} pending •{' '}
+                    {ptPurchases.filter(p => p.status === 'Approved').length} approved
+                  </span>
+                </div>
+                {ptPurchases.length === 0 ? (
+                  <div className="p-6 text-sm text-gray-400 text-center">
+                    No Personal Trainer requests yet. When a customer purchases a PT plan, approve it here to unlock their private PT sessions inside the Sessions section.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm text-left">
+                      <thead className="bg-white/5 text-gray-400">
+                        <tr>
+                          <th className="px-4 py-2.5">Customer</th>
+                          <th className="px-4 py-2.5">PT Plan / Trainer</th>
+                          <th className="px-4 py-2.5">Price</th>
+                          <th className="px-4 py-2.5">Requested On</th>
+                          <th className="px-4 py-2.5">Status</th>
+                          <th className="px-4 py-2.5 text-right">Permission</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/10">
+                        {ptPurchases.map(p => (
+                          <tr key={p.id}>
+                            <td className="px-4 py-3">
+                              <div className="font-medium">{p.memberName}</div>
+                              <div className="text-xs text-gray-400">{p.memberEmail}</div>
+                            </td>
+                            <td className="px-4 py-3">
+                              <div className="text-yellow-500 font-medium">{p.ptPlanName}</div>
+                              <div className="text-xs text-gray-400">{p.trainerName}</div>
+                            </td>
+                            <td className="px-4 py-3 font-semibold">₹{p.pricePaid}</td>
+                            <td className="px-4 py-3 text-gray-400">{p.purchasedAt}</td>
+                            <td className="px-4 py-3">
+                              <span
+                                className={`px-2 py-0.5 rounded text-xs font-semibold ${
+                                  p.status === 'Approved'
+                                    ? 'bg-green-500/20 text-green-300'
+                                    : p.status === 'Rejected'
+                                      ? 'bg-red-500/20 text-red-300'
+                                      : 'bg-amber-500/20 text-amber-300'
+                                }`}
+                              >
+                                {p.status}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-right whitespace-nowrap">
+                              <div className="inline-flex gap-2">
+                                {p.status !== 'Approved' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const res = updatePtPurchaseStatus(p.id, 'Approved')
+                                      if (res.ok) showMessage('ok', `Approved & unlocked ${p.ptPlanName} sessions for ${p.memberName}.`)
+                                      else showMessage('err', res.error || 'Action denied.')
+                                    }}
+                                    className="px-2.5 py-1 bg-green-500 hover:bg-green-400 text-black font-semibold rounded text-xs"
+                                  >
+                                    Approve & Unlock
+                                  </button>
+                                )}
+                                {p.status === 'Approved' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const res = updatePtPurchaseStatus(p.id, 'Rejected')
+                                      if (res.ok) showMessage('ok', `Locked ${p.ptPlanName} sessions for ${p.memberName}.`)
+                                      else showMessage('err', res.error || 'Action denied.')
+                                    }}
+                                    className="px-2.5 py-1 bg-white/10 hover:bg-white/20 text-gray-200 rounded text-xs"
+                                  >
+                                    Lock
+                                  </button>
+                                )}
+                                {p.status === 'Pending' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const res = updatePtPurchaseStatus(p.id, 'Rejected')
+                                      if (res.ok) showMessage('ok', `Rejected request from ${p.memberName}.`)
+                                      else showMessage('err', res.error || 'Action denied.')
+                                    }}
+                                    className="px-2.5 py-1 bg-red-500/20 hover:bg-red-500/30 text-red-300 rounded text-xs"
+                                  >
+                                    Reject
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
