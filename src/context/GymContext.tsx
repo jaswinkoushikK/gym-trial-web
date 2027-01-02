@@ -2491,7 +2491,6 @@ export function GymProvider({ children }: { children: ReactNode }) {
       const pairedDiet = dietPlanPurchases.find(
         p =>
           p.dietPlanId === null &&
-          p.pricePaid === 0 &&
           p.memberEmail.toLowerCase() === memberEmailLower,
       )
       if (pairedDiet) {
