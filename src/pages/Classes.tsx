@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { Plus } from 'lucide-react'
 import { useGym } from '../context/GymContext'
 
 export default function Classes() {
-  const { user, classes, bookedClassIds, sessionBookings, toggleClassBooking } = useGym()
+  const { user, isOwner, classes, bookedClassIds, sessionBookings, toggleClassBooking } = useGym()
   const nav = useNavigate()
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
 
@@ -22,7 +23,18 @@ export default function Classes() {
 
   return (
     <div className="max-w-7xl mx-auto px-6 py-16">
-      <h1 className="text-4xl font-bold mb-6 text-center">Fitness Classes</h1>
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+        <h1 className="text-4xl font-bold text-center flex-1">Fitness Classes</h1>
+        {isOwner && (
+          <Link
+            to="/dashboard?tab=sessions"
+            className="px-4 py-2 bg-yellow-500 text-black rounded font-semibold text-sm inline-flex items-center gap-2 hover:bg-yellow-400"
+          >
+            <Plus className="w-4 h-4" />
+            Add / Manage Sessions
+          </Link>
+        )}
+      </div>
       {msg && (
         <div
           className={`max-w-xl mx-auto mb-6 px-4 py-2 rounded border text-sm text-center ${

@@ -811,6 +811,19 @@ export default function Dashboard() {
                       View Bookings
                     </button>
                   )}
+                  {isOwner && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        openNewClass()
+                        setSearchParams({ tab: 'sessions' })
+                      }}
+                      className="px-3 py-2 bg-green-500 hover:bg-green-400 text-black font-semibold rounded text-sm inline-flex items-center gap-1.5"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Add Session
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => selectTab('trainers')}
@@ -1106,9 +1119,22 @@ export default function Dashboard() {
                     {isOwner ? 'Session Slots — Who Booked Every Session' : 'Who Booked Sessions'}
                   </h2>
                   {isOwner && (
-                    <span className="text-xs text-gray-400">
-                      Showing all {classes.length} sessions separately with booked & empty slots
-                    </span>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="text-xs text-gray-400">
+                        Showing all {classes.length} sessions separately with booked & empty slots
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          openNewClass()
+                          setSearchParams({ tab: 'sessions' })
+                        }}
+                        className="px-3 py-1.5 bg-yellow-500 hover:bg-yellow-400 text-black font-semibold rounded text-xs inline-flex items-center gap-1.5"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Add Session
+                      </button>
+                    </div>
                   )}
                 </div>
 
