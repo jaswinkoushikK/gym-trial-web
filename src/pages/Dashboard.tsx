@@ -13,6 +13,7 @@ import {
   LayoutDashboard,
   Lock,
   LogOut,
+  MessageCircle,
   Pencil,
   Plus,
   Search,
@@ -28,6 +29,7 @@ import {
 } from 'lucide-react'
 import { useGym } from '../context/GymContext'
 import DietCustomizer from '../components/DietCustomizer'
+import { buildWhatsAppUrl, openWhatsApp } from '../lib/whatsapp'
 import type {
   DietPlan,
   EquipmentItem,
@@ -310,15 +312,40 @@ export default function Dashboard() {
   }
   const expiringMembers = members.filter(m => getMemberDaysToExpiry(m.expiry || m.feeDueDate) <= 7)
 
+  const getMemberPhone = (email?: string) => {
+    if (!email) return ''
+    return members.find(m => m.email.toLowerCase() === email.toLowerCase())?.mobile || ''
+  }
+
   const handleNotifyExpiry = (memberEmail?: string, memberName?: string) => {
     const res = notifyExpiringMembers(memberEmail)
     if (res.ok) {
-      showMessage(
-        'ok',
-        memberName
-          ? `Membership expiry alert sent to ${memberName}.`
-          : `Sent membership expiry alerts to ${res.count} member${res.count === 1 ? '' : 's'}.`,
-      )
+      if (memberEmail) {
+        const m = members.find(mem => mem.email.toLowerCase() === memberEmail.toLowerCase())
+        const expDate = m?.expiry || m?.feeDueDate || 'soon'
+        const left = getMemberDaysToExpiry(expDate)
+        const statusText =
+          left < 0
+            ? `expired ${Math.abs(left)} day${Math.abs(left) === 1 ? '' : 's'} ago`
+            : left === 0
+              ? 'expires today'
+              : `expires in ${left} day${left === 1 ? '' : 's'}`
+        const opened = openWhatsApp(
+          m?.mobile,
+          `Hi ${m?.name || memberName || 'Member'}, your ${m?.planName || ''} IRONVAULT membership ${statusText} (on ${expDate}). Renew now to continue uninterrupted access!`,
+        )
+        showMessage(
+          'ok',
+          opened
+            ? `Membership expiry alert saved & opened WhatsApp for ${memberName}.`
+            : `Membership expiry alert saved for ${memberName} (no valid WhatsApp number on file).`,
+        )
+      } else {
+        showMessage(
+          'ok',
+          `Sent membership expiry alerts to ${res.count} member${res.count === 1 ? '' : 's'}. Open Notifications tab to send each on WhatsApp.`,
+        )
+      }
     } else {
       showMessage('err', res.error || 'Could not send expiry alerts.')
     }
@@ -327,12 +354,24 @@ export default function Dashboard() {
   const handleNotifyFees = (memberEmail?: string, memberName?: string) => {
     const res = notifyPendingFees(memberEmail)
     if (res.ok) {
-      showMessage(
-        'ok',
-        memberName
-          ? `Fee reminder notification sent to ${memberName}.`
-          : `Sent fee reminder notifications to ${res.count} member${res.count === 1 ? '' : 's'}.`,
-      )
+      if (memberEmail) {
+        const m = members.find(mem => mem.email.toLowerCase() === memberEmail.toLowerCase())
+        const opened = openWhatsApp(
+          m?.mobile,
+          `Hi ${m?.name || memberName || 'Member'}, this is a friendly reminder from IRONVAULT Fitness: your ${m?.planName || ''} membership fee of ₹${m?.feeAmount || ''} is ${(m?.feeStatus || 'pending').toLowerCase()} (due ${m?.feeDueDate || ''}). Please complete payment to avoid interruption.`,
+        )
+        showMessage(
+          'ok',
+          opened
+            ? `Fee reminder saved & opened WhatsApp for ${memberName}.`
+            : `Fee reminder saved for ${memberName} (no valid WhatsApp number on file).`,
+        )
+      } else {
+        showMessage(
+          'ok',
+          `Sent fee reminder alerts to ${res.count} member${res.count === 1 ? '' : 's'}. Open Notifications tab to send each on WhatsApp.`,
+        )
+      }
     } else {
       showMessage('err', res.error || 'Could not send fee notifications.')
     }
@@ -341,12 +380,24 @@ export default function Dashboard() {
   const handleNotifyAbsent = (memberEmail?: string, memberName?: string) => {
     const res = notifyAbsentMembers(memberEmail)
     if (res.ok) {
-      showMessage(
-        'ok',
-        memberName
-          ? `Absence follow-up notification sent to ${memberName}.`
-          : `Sent absence alert notifications to ${res.count} member${res.count === 1 ? '' : 's'} absent 2+ days.`,
-      )
+      if (memberEmail) {
+        const m = members.find(mem => mem.email.toLowerCase() === memberEmail.toLowerCase())
+        const opened = openWhatsApp(
+          m?.mobile,
+          `Hi ${m?.name || memberName || 'Member'}, we missed you at IRONVAULT Fitness! You have been absent for ${m?.daysAbsent ?? 2} day(s) (last visit: ${m?.lastVisitDate || 'recent'}). Let us know if you need help getting back on track!`,
+        )
+        showMessage(
+          'ok',
+          opened
+            ? `Absence alert saved & opened WhatsApp for ${memberName}.`
+            : `Absence alert saved for ${memberName} (no valid WhatsApp number on file).`,
+        )
+      } else {
+        showMessage(
+          'ok',
+          `Sent absence alerts to ${res.count} member${res.count === 1 ? '' : 's'}. Open Notifications tab to send each on WhatsApp.`,
+        )
+      }
     } else {
       showMessage('err', res.error || 'Could not send absence notifications.')
     }
@@ -1263,6 +1314,10 @@ export default function Dashboard() {
                             <td className="px-4 py-3">
                               <div className="font-medium">{m.name}</div>
                               <div className="text-xs text-gray-400">{m.email}</div>
+                              <div className="text-[11px] text-green-400/90 mt-0.5 flex items-center gap-1">
+                                <MessageCircle className="w-3 h-3 shrink-0" />
+                                {m.mobile || 'No WhatsApp number'}
+                              </div>
                             </td>
                             <td className="px-4 py-3">
                               <div>{m.planName} — ₹{m.feeAmount}</div>
@@ -1328,6 +1383,24 @@ export default function Dashboard() {
                                 >
                                   Expiry
                                 </button>
+                                {(() => {
+                                  const waUrl = buildWhatsAppUrl(
+                                    m.mobile,
+                                    `Hi ${m.name}, hello from IRONVAULT Fitness regarding your ${m.planName} membership.`,
+                                  )
+                                  return waUrl ? (
+                                    <a
+                                      href={waUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="px-2.5 py-1 bg-green-500/20 hover:bg-green-500/30 text-green-300 border border-green-500/40 rounded text-xs inline-flex items-center gap-1"
+                                      title={`Message ${m.name} on WhatsApp`}
+                                    >
+                                      <MessageCircle className="w-3 h-3" />
+                                      WA
+                                    </a>
+                                  ) : null
+                                })()}
                               </div>
                             </td>
                           </tr>
@@ -4113,15 +4186,35 @@ export default function Dashboard() {
                       {n.recipientEmail && isOwner ? ` • To: ${n.recipientEmail}` : ''}
                     </p>
                   </div>
-                  {!n.read && (
-                    <button
-                      type="button"
-                      onClick={() => markNotificationRead(n.id)}
-                      className="text-xs text-yellow-500 hover:underline shrink-0"
-                    >
-                      Mark read
-                    </button>
-                  )}
+                  <div className="flex flex-col items-end gap-2 shrink-0">
+                    {isOwner && (() => {
+                      const waPhone = getMemberPhone(n.recipientEmail)
+                      const waUrl = buildWhatsAppUrl(
+                        waPhone,
+                        `*${n.title}*\n${n.message}\n\n— IRONVAULT Fitness`,
+                      )
+                      return waUrl ? (
+                        <a
+                          href={waUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-3 py-1.5 bg-green-500 hover:bg-green-400 text-black font-semibold rounded text-xs inline-flex items-center gap-1.5"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          Send on WhatsApp
+                        </a>
+                      ) : null
+                    })()}
+                    {!n.read && (
+                      <button
+                        type="button"
+                        onClick={() => markNotificationRead(n.id)}
+                        className="text-xs text-yellow-500 hover:underline"
+                      >
+                        Mark read
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
