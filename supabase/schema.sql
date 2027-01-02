@@ -171,6 +171,7 @@ create table if not exists public.pt_plans (
   price integer not null check (price > 0),
   duration_days integer not null default 30,
   session_count integer not null default 12,
+  sessions_enabled integer not null default 0,
   description text not null default '',
   features text[] not null default '{}',
   created_at timestamptz not null default now()
@@ -296,3 +297,5 @@ select setval(pg_get_serial_sequence('public.member_attendance', 'id'), coalesce
 select setval(pg_get_serial_sequence('public.trainer_attendance', 'id'), coalesce((select max(id) from public.trainer_attendance), 1), true);
 select setval(pg_get_serial_sequence('public.notifications', 'id'), coalesce((select max(id) from public.notifications), 1), true);
 select setval(pg_get_serial_sequence('public.contact_messages', 'id'), coalesce((select max(id) from public.contact_messages), 1), true);
+
+
