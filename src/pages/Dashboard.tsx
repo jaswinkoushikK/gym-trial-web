@@ -46,10 +46,16 @@ type SectionId =
   | 'payments'
   | 'notifications'
 
-const NAV_ITEMS: { id: SectionId; label: string; icon: typeof LayoutDashboard; ownerBadge?: boolean }[] = [
+const NAV_ITEMS: {
+  id: SectionId
+  label: string
+  icon: typeof LayoutDashboard
+  ownerBadge?: boolean
+  memberOnly?: boolean
+}[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'profile', label: 'Profile', icon: UserIcon },
-  { id: 'membership', label: 'Membership', icon: ShieldCheck },
+  { id: 'membership', label: 'Membership', icon: ShieldCheck, memberOnly: true },
   { id: 'bookings', label: 'Bookings', icon: ClipboardList },
   { id: 'trainers', label: 'Trainers', icon: Users, ownerBadge: true },
   { id: 'subscriptions', label: 'Subscriptions', icon: Crown, ownerBadge: true },
@@ -150,7 +156,8 @@ export default function Dashboard() {
   const nav = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const paramTab = searchParams.get('tab') as SectionId | null
-  const active: SectionId = paramTab && VALID_SECTIONS.has(paramTab) ? paramTab : 'overview'
+  const requestedTab: SectionId = paramTab && VALID_SECTIONS.has(paramTab) ? paramTab : 'overview'
+  const active: SectionId = isOwner && requestedTab === 'membership' ? 'overview' : requestedTab
 
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const [bookingFilter, setBookingFilter] = useState<'all' | 'trainers' | 'sessions'>('all')
@@ -596,7 +603,7 @@ export default function Dashboard() {
         </div>
 
         <nav className="flex md:flex-col gap-1 overflow-x-auto pb-2 md:pb-0">
-          {NAV_ITEMS.map(({ id, label, icon: Icon, ownerBadge }) => {
+          {NAV_ITEMS.filter(item => !(isOwner && item.memberOnly)).map(({ id, label, icon: Icon, ownerBadge }) => {
             const isActive = active === id
             return (
               <button
