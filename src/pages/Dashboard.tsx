@@ -27,6 +27,7 @@ import {
   X,
 } from 'lucide-react'
 import { useGym } from '../context/GymContext'
+import DietCustomizer from '../components/DietCustomizer'
 import type {
   DietPlan,
   EquipmentItem,
@@ -2444,6 +2445,11 @@ export default function Dashboard() {
                 </button>
               )}
             </div>
+
+            <DietCustomizer
+              unlocked={isOwner || dietPlans.some(p => hasPurchasedDietPlan(p.id))}
+              userEmail={user.email}
+            />
 
             {isOwner && editingDietId !== null && (
               <form
