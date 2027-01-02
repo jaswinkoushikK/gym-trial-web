@@ -27,6 +27,7 @@ import {
 import { useGym } from '../context/GymContext'
 import type {
   EquipmentItem,
+  GymClass,
   SubscriptionPlan,
   Trainer,
   TrainerAttendanceStatus,
@@ -78,6 +79,16 @@ const emptyPlanForm = {
   popular: false,
 }
 
+const emptyClassForm = {
+  name: '',
+  trainer: '',
+  date: 'Mon',
+  time: '07:00',
+  dur: '45',
+  seats: '15',
+  desc: '',
+}
+
 const emptyEquipmentForm = {
   name: '',
   cat: 'Strength',
@@ -115,6 +126,10 @@ export default function Dashboard() {
     addPlan,
     updatePlan,
     deletePlan,
+    addClass,
+    updateClass,
+    addClassSlots,
+    deleteClass,
     addEquipment,
     updateEquipment,
     toggleEquipmentMaintenance,
@@ -158,6 +173,9 @@ export default function Dashboard() {
 
   const [editingEquipmentId, setEditingEquipmentId] = useState<number | 'new' | null>(null)
   const [equipmentForm, setEquipmentForm] = useState(emptyEquipmentForm)
+
+  const [editingClassId, setEditingClassId] = useState<number | 'new' | null>(null)
+  const [classForm, setClassForm] = useState(emptyClassForm)
 
   useEffect(() => {
     if (!user) {
@@ -451,6 +469,79 @@ export default function Dashboard() {
     if (res.ok) {
       showMessage('ok', `Removed ${item.name}.`)
       if (editingEquipmentId === item.id) setEditingEquipmentId(null)
+    } else {
+      showMessage('err', res.error || 'Action denied.')
+    }
+  }
+
+  const openNewClass = () => {
+    setClassForm({
+      ...emptyClassForm,
+      trainer: trainers[0]?.name || '',
+    })
+    setEditingClassId('new')
+    setFeedback(null)
+  }
+
+  const openEditClass = (cls: GymClass) => {
+    setClassForm({
+      name: cls.name,
+      trainer: cls.trainer,
+      date: cls.date,
+      time: cls.time,
+      dur: String(cls.dur),
+      seats: String(cls.seats),
+      desc: cls.desc,
+    })
+    setEditingClassId(cls.id)
+    setFeedback(null)
+  }
+
+  const handleClassSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    const payload = {
+      name: classForm.name,
+      trainer: classForm.trainer,
+      date: classForm.date,
+      time: classForm.time,
+      dur: Math.max(10, Number(classForm.dur) || 45),
+      seats: Math.max(1, Math.floor(Number(classForm.seats) || 10)),
+      desc: classForm.desc,
+    }
+    const res =
+      editingClassId === 'new'
+        ? addClass(payload)
+        : editingClassId !== null
+          ? updateClass(editingClassId, payload)
+          : { ok: false, error: 'Nothing selected to save.' }
+
+    if (res.ok) {
+      showMessage(
+        'ok',
+        editingClassId === 'new'
+          ? `Added session "${payload.name}" with ${payload.seats} slots.`
+          : `Updated session "${payload.name}" (${payload.date} ${payload.time}, ${payload.seats} slots).`,
+      )
+      setEditingClassId(null)
+    } else {
+      showMessage('err', res.error || 'Action denied.')
+    }
+  }
+
+  const handleAddSlots = (cls: GymClass, extra: number) => {
+    const res = addClassSlots(cls.id, extra)
+    if (res.ok) {
+      showMessage('ok', `Added ${extra} slot${extra === 1 ? '' : 's'} to ${cls.name} (now ${cls.seats + extra} total slots).`)
+    } else {
+      showMessage('err', res.error || 'Action denied.')
+    }
+  }
+
+  const handleDeleteClass = (cls: GymClass) => {
+    const res = deleteClass(cls.id)
+    if (res.ok) {
+      showMessage('ok', `Deleted session "${cls.name}".`)
+      if (editingClassId === cls.id) setEditingClassId(null)
     } else {
       showMessage('err', res.error || 'Action denied.')
     }
@@ -1060,6 +1151,31 @@ export default function Dashboard() {
                               <span className="px-2.5 py-1 rounded bg-black/40 text-gray-400">
                                 {cls.seats} Total Slots
                               </span>
+                              <button
+                                type="button"
+                                onClick={() => handleAddSlots(cls, 1)}
+                                className="px-2.5 py-1 rounded bg-green-500/20 hover:bg-green-500/30 text-green-300 border border-green-500/30"
+                              >
+                                +1 Slot
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleAddSlots(cls, 5)}
+                                className="px-2.5 py-1 rounded bg-green-500/20 hover:bg-green-500/30 text-green-300 border border-green-500/30"
+                              >
+                                +5 Slots
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  openEditClass(cls)
+                                  setSearchParams({ tab: 'sessions' })
+                                }}
+                                className="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-gray-200 inline-flex items-center gap-1"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                Edit
+                              </button>
                             </div>
                           </div>
 
@@ -1871,39 +1987,210 @@ export default function Dashboard() {
 
         {active === 'sessions' && (
           <div>
-            <h1 className="text-2xl font-bold mb-1">Sessions & Classes</h1>
-            <p className="text-gray-400 text-sm mb-6">Book or cancel your upcoming group sessions.</p>
+            <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
+              <div>
+                <h1 className="text-2xl font-bold">Sessions & Classes</h1>
+                <p className="text-gray-400 text-sm mt-1">
+                  {isOwner
+                    ? 'Edit session timings, increase or change slots, or add new sessions. Syncs live to Supabase and /classes.'
+                    : 'Book or cancel your upcoming group sessions.'}
+                </p>
+              </div>
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={openNewClass}
+                  className="px-4 py-2 bg-yellow-500 text-black font-semibold rounded text-sm flex items-center gap-2 hover:bg-yellow-400"
+                >
+                  <Plus className="w-4 h-4" />
+                  Add Session
+                </button>
+              )}
+            </div>
+
+            {isOwner && editingClassId !== null && (
+              <form
+                onSubmit={handleClassSubmit}
+                className="mb-6 bg-white/5 border border-yellow-500/40 rounded-xl p-5 space-y-4"
+              >
+                <div className="flex items-center justify-between">
+                  <h2 className="font-bold text-lg">
+                    {editingClassId === 'new' ? 'Add New Session' : 'Edit Session Timings & Slots'}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setEditingClassId(null)}
+                    className="text-gray-400 hover:text-white"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Session Name</label>
+                    <input
+                      required
+                      value={classForm.name}
+                      onChange={e => setClassForm({ ...classForm, name: e.target.value })}
+                      placeholder="e.g. Zumba"
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Trainer</label>
+                    <input
+                      required
+                      list="trainer-names"
+                      value={classForm.trainer}
+                      onChange={e => setClassForm({ ...classForm, trainer: e.target.value })}
+                      placeholder="Trainer name"
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                    <datalist id="trainer-names">
+                      {trainers.map(t => (
+                        <option key={t.id} value={t.name} />
+                      ))}
+                    </datalist>
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Day</label>
+                    <input
+                      required
+                      value={classForm.date}
+                      onChange={e => setClassForm({ ...classForm, date: e.target.value })}
+                      placeholder="e.g. Mon or Mon-Fri"
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Start Time</label>
+                    <input
+                      required
+                      type="time"
+                      value={classForm.time}
+                      onChange={e => setClassForm({ ...classForm, time: e.target.value })}
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Duration (minutes)</label>
+                    <input
+                      required
+                      type="number"
+                      min={10}
+                      max={240}
+                      value={classForm.dur}
+                      onChange={e => setClassForm({ ...classForm, dur: e.target.value })}
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Total Slots</label>
+                    <input
+                      required
+                      type="number"
+                      min={1}
+                      max={200}
+                      value={classForm.seats}
+                      onChange={e => setClassForm({ ...classForm, seats: e.target.value })}
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">Description</label>
+                  <textarea
+                    rows={2}
+                    value={classForm.desc}
+                    onChange={e => setClassForm({ ...classForm, desc: e.target.value })}
+                    className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                  />
+                </div>
+                <div className="flex gap-3">
+                  <button
+                    type="submit"
+                    className="px-5 py-2 bg-yellow-500 text-black font-semibold rounded text-sm hover:bg-yellow-400"
+                  >
+                    {editingClassId === 'new' ? 'Create Session' : 'Save Changes'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingClassId(null)}
+                    className="px-5 py-2 border border-white/20 rounded text-sm"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+
             <div className="grid md:grid-cols-2 gap-4">
               {classes.map(c => {
                 const isBooked = bookedClassIds.includes(c.id)
                 const bookedCount = sessionBookings.filter(b => b.classId === c.id).length
+                const emptyCount = Math.max(0, c.seats - bookedCount)
                 return (
-                  <div key={c.id} className="bg-white/5 p-5 rounded-xl border border-white/10">
+                  <div key={c.id} className="bg-white/5 p-5 rounded-xl border border-white/10 flex flex-col">
                     <div className="flex justify-between items-start gap-2">
                       <h3 className="text-lg font-bold">{c.name}</h3>
-                      <span className="text-xs px-2 py-0.5 rounded bg-white/10 text-yellow-500">
-                        {bookedCount}/{c.seats} booked
+                      <span className="text-xs px-2 py-0.5 rounded bg-white/10 text-yellow-500 shrink-0">
+                        {bookedCount}/{c.seats} booked • {emptyCount} empty
                       </span>
                     </div>
                     <p className="text-gray-400 text-sm mt-1">
                       {c.trainer} • {c.date} {c.time} • {c.dur} min
                     </p>
-                    <p className="text-gray-300 text-sm mt-2">{c.desc}</p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const res = toggleClassBooking(c.id)
-                        if (res.ok) showMessage('ok', isBooked ? `Cancelled ${c.name}.` : `Booked ${c.name}!`)
-                        else showMessage('err', res.error || 'Could not update booking.')
-                      }}
-                      className={`mt-4 px-4 py-2 rounded font-semibold text-sm ${
-                        isBooked
-                          ? 'bg-red-500/20 text-red-300 hover:bg-red-500/30'
-                          : 'bg-yellow-500 text-black hover:bg-yellow-400'
-                      }`}
-                    >
-                      {isBooked ? 'Cancel Booking' : 'Book Session'}
-                    </button>
+                    <p className="text-gray-300 text-sm mt-2 flex-1">{c.desc}</p>
+                    {isOwner ? (
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleAddSlots(c, 1)}
+                          className="px-3 py-1.5 bg-green-500/20 hover:bg-green-500/30 text-green-300 border border-green-500/30 rounded text-xs font-semibold"
+                        >
+                          +1 Slot
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAddSlots(c, 5)}
+                          className="px-3 py-1.5 bg-green-500/20 hover:bg-green-500/30 text-green-300 border border-green-500/30 rounded text-xs font-semibold"
+                        >
+                          +5 Slots
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEditClass(c)}
+                          className="px-3 py-1.5 bg-white/10 hover:bg-white/20 rounded text-xs flex items-center gap-1.5"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Edit Timing & Slots
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteClass(c)}
+                          className="px-2.5 py-1.5 bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded text-xs ml-auto"
+                          aria-label={`Delete ${c.name}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const res = toggleClassBooking(c.id)
+                          if (res.ok) showMessage('ok', isBooked ? `Cancelled ${c.name}.` : `Booked ${c.name}!`)
+                          else showMessage('err', res.error || 'Could not update booking.')
+                        }}
+                        className={`mt-4 px-4 py-2 rounded font-semibold text-sm self-start ${
+                          isBooked
+                            ? 'bg-red-500/20 text-red-300 hover:bg-red-500/30'
+                            : 'bg-yellow-500 text-black hover:bg-yellow-400'
+                        }`}
+                      >
+                        {isBooked ? 'Cancel Booking' : 'Book Session'}
+                      </button>
+                    )}
                   </div>
                 )
               })}

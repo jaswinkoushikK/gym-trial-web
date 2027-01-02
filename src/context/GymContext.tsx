@@ -147,6 +147,7 @@ const STORAGE_KEYS = {
   accounts: 'ironvault_accounts',
   trainers: 'ironvault_trainers',
   plans: 'ironvault_plans',
+  classes: 'ironvault_classes',
   equipment: 'ironvault_equipment',
   trainerBookings: 'ironvault_trainer_bookings',
   sessionBookings: 'ironvault_session_bookings',
@@ -249,6 +250,10 @@ interface GymContextValue {
   addPlan: (plan: SubscriptionPlan) => ActionResult
   updatePlan: (id: string, patch: Partial<Omit<SubscriptionPlan, 'id'>>) => ActionResult
   deletePlan: (id: string) => ActionResult
+  addClass: (cls: Omit<GymClass, 'id'>) => ActionResult
+  updateClass: (id: number, patch: Partial<Omit<GymClass, 'id'>>) => ActionResult
+  addClassSlots: (id: number, extraSlots: number) => ActionResult
+  deleteClass: (id: number) => ActionResult
   addEquipment: (item: Omit<EquipmentItem, 'id'>) => ActionResult
   updateEquipment: (id: number, patch: Partial<Omit<EquipmentItem, 'id'>>) => ActionResult
   toggleEquipmentMaintenance: (id: number, note?: string) => ActionResult
@@ -287,7 +292,9 @@ export function GymProvider({ children }: { children: ReactNode }) {
   const [plans, setPlans] = useState<SubscriptionPlan[]>(() =>
     readJson<SubscriptionPlan[]>(STORAGE_KEYS.plans, defaultPlans),
   )
-  const [classes, setClasses] = useState<GymClass[]>(defaultClasses)
+  const [classes, setClasses] = useState<GymClass[]>(() =>
+    readJson<GymClass[]>(STORAGE_KEYS.classes, defaultClasses),
+  )
   const [equipment, setEquipment] = useState<EquipmentItem[]>(() =>
     readJson<EquipmentItem[]>(STORAGE_KEYS.equipment, defaultEquipment),
   )
@@ -522,6 +529,10 @@ export function GymProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.plans, JSON.stringify(plans))
   }, [plans])
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.classes, JSON.stringify(classes))
+  }, [classes])
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.equipment, JSON.stringify(equipment))
@@ -891,6 +902,123 @@ export function GymProvider({ children }: { children: ReactNode }) {
         .delete()
         .eq('id', id)
         .then(({ error }) => syncError('deletePlan', error))
+    }
+    return { ok: true }
+  }
+
+  const addClass = (cls: Omit<GymClass, 'id'>): ActionResult => {
+    const denied = requireOwner('session timings and slots')
+    if (denied) return denied
+    if (!cls.name.trim() || !cls.trainer.trim() || !cls.date.trim() || !cls.time.trim()) {
+      return { ok: false, error: 'Session name, trainer, day, and time are required.' }
+    }
+    if (!cls.seats || cls.seats < 1) {
+      return { ok: false, error: 'Slots must be at least 1.' }
+    }
+    const tempId = Date.now()
+    const nextClass: GymClass = {
+      id: tempId,
+      name: cls.name.trim(),
+      trainer: cls.trainer.trim(),
+      date: cls.date.trim(),
+      time: cls.time.trim(),
+      dur: Math.max(10, Number(cls.dur) || 45),
+      seats: Math.max(1, Math.floor(Number(cls.seats) || 10)),
+      desc: cls.desc.trim(),
+    }
+    setClasses(prev => [...prev, nextClass])
+
+    if (supabase) {
+      supabase
+        .from('classes')
+        .insert({
+          name: nextClass.name,
+          trainer_name: nextClass.trainer,
+          day_label: nextClass.date,
+          start_time: nextClass.time,
+          duration_min: nextClass.dur,
+          seats: nextClass.seats,
+          description: nextClass.desc,
+        })
+        .select('id')
+        .single()
+        .then(({ data, error }) => {
+          syncError('addClass', error)
+          if (data?.id) {
+            setClasses(prev =>
+              prev.map(c => (c.id === tempId ? { ...c, id: Number(data.id) } : c)),
+            )
+          }
+        })
+    }
+    return { ok: true }
+  }
+
+  const updateClass = (id: number, patch: Partial<Omit<GymClass, 'id'>>): ActionResult => {
+    const denied = requireOwner('session timings and slots')
+    if (denied) return denied
+    if (patch.name !== undefined && !patch.name.trim()) {
+      return { ok: false, error: 'Session name cannot be empty.' }
+    }
+    if (patch.seats !== undefined && patch.seats < 1) {
+      return { ok: false, error: 'Slots must be at least 1.' }
+    }
+    const target = classes.find(c => c.id === id)
+    if (!target) return { ok: false, error: 'Session not found.' }
+
+    const updated: GymClass = {
+      ...target,
+      ...patch,
+      name: patch.name !== undefined ? patch.name.trim() : target.name,
+      trainer: patch.trainer !== undefined ? patch.trainer.trim() : target.trainer,
+      date: patch.date !== undefined ? patch.date.trim() : target.date,
+      time: patch.time !== undefined ? patch.time.trim() : target.time,
+      dur: patch.dur !== undefined ? Math.max(10, Number(patch.dur) || target.dur) : target.dur,
+      seats:
+        patch.seats !== undefined
+          ? Math.max(1, Math.floor(Number(patch.seats) || target.seats))
+          : target.seats,
+      desc: patch.desc !== undefined ? patch.desc.trim() : target.desc,
+    }
+    setClasses(prev => prev.map(c => (c.id === id ? updated : c)))
+
+    if (supabase) {
+      supabase
+        .from('classes')
+        .update({
+          name: updated.name,
+          trainer_name: updated.trainer,
+          day_label: updated.date,
+          start_time: updated.time,
+          duration_min: updated.dur,
+          seats: updated.seats,
+          description: updated.desc,
+        })
+        .eq('id', id)
+        .then(({ error }) => syncError('updateClass', error))
+    }
+    return { ok: true }
+  }
+
+  const addClassSlots = (id: number, extraSlots: number): ActionResult => {
+    const denied = requireOwner('session slots')
+    if (denied) return denied
+    const target = classes.find(c => c.id === id)
+    if (!target) return { ok: false, error: 'Session not found.' }
+    const add = Math.max(1, Math.floor(extraSlots))
+    return updateClass(id, { seats: target.seats + add })
+  }
+
+  const deleteClass = (id: number): ActionResult => {
+    const denied = requireOwner('sessions')
+    if (denied) return denied
+    setClasses(prev => prev.filter(c => c.id !== id))
+    if (supabase) {
+      supabase
+        .from('classes')
+        .delete()
+        .eq('id', id)
+        .then(({ error }) => syncError('deleteClass', error))
     }
     return { ok: true }
   }
@@ -1432,6 +1560,10 @@ export function GymProvider({ children }: { children: ReactNode }) {
         addPlan,
         updatePlan,
         deletePlan,
+        addClass,
+        updateClass,
+        addClassSlots,
+        deleteClass,
         addEquipment,
         updateEquipment,
         toggleEquipmentMaintenance,
