@@ -2017,6 +2017,17 @@ export function GymProvider({ children }: { children: ReactNode }) {
   const getDietPlanStatus = (dietPlanId: number | null): DietPurchaseStatus | 'None' => {
     if (!user) return 'None'
     if (isOwner) return 'Approved'
+    if (
+      dietPlanId === null &&
+      ptPurchases.some(
+        p =>
+          p.status === 'Approved' &&
+          p.pricePaid > 0 &&
+          p.memberEmail.toLowerCase() === user.email.toLowerCase(),
+      )
+    ) {
+      return 'Approved'
+    }
     const record = dietPlanPurchases.find(
       p =>
         (dietPlanId === null ? p.dietPlanId === null : p.dietPlanId === dietPlanId) &&
@@ -2202,6 +2213,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
     return ptPurchases.some(
       p =>
         p.status === 'Approved' &&
+        p.pricePaid > 0 &&
         p.memberEmail.toLowerCase() === user.email.toLowerCase() &&
         (ptPlanId ? p.ptPlanId === ptPlanId : true),
     )

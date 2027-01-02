@@ -100,6 +100,7 @@ export default function DietCustomizer({
   status,
   price,
   isOwner,
+  freeWithPt = false,
   userEmail,
   onRequestUnlock,
   onUpdatePrice,
@@ -107,12 +108,13 @@ export default function DietCustomizer({
   status: DietPurchaseStatus | 'None'
   price: number
   isOwner: boolean
+  freeWithPt?: boolean
   userEmail?: string
   onRequestUnlock: () => void
   onUpdatePrice: (nextPrice: number) => void
 }) {
-  const unlocked = isOwner || status === 'Approved'
-  const detailsLocked = !isOwner && (status === 'Pending' || status === 'Approved')
+  const unlocked = isOwner || status === 'Approved' || freeWithPt
+  const detailsLocked = !isOwner && !freeWithPt && (status === 'Pending' || status === 'Approved')
   const [priceDraft, setPriceDraft] = useState(String(price))
   const [editingPlan, setEditingPlan] = useState(false)
   const [showConfirm, setShowConfirm] = useState(false)
@@ -186,10 +188,22 @@ export default function DietCustomizer({
           </h2>
           <p className="text-gray-400 text-sm mt-1">{meta.desc}</p>
           <div className="flex flex-wrap items-baseline gap-2 mt-3">
-            <span className="text-3xl font-bold text-yellow-500">₹{price}</span>
-            <span className="text-xs text-gray-400">
-              • {meta.durationDays} days • Tailored macros & meals
-            </span>
+            {freeWithPt && !isOwner ? (
+              <>
+                <span className="text-lg text-gray-500 line-through">₹{price}</span>
+                <span className="text-3xl font-bold text-green-400">FREE</span>
+                <span className="text-xs text-green-300/90">
+                  • Included free with your Personal Trainer plan
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="text-3xl font-bold text-yellow-500">₹{price}</span>
+                <span className="text-xs text-gray-400">
+                  • {meta.durationDays} days • Tailored macros & meals • Free for PT members
+                </span>
+              </>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -210,6 +224,11 @@ export default function DietCustomizer({
             <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded bg-green-500/20 text-green-300 font-semibold border border-green-500/30">
               <Unlock className="w-3.5 h-3.5" />
               Owner Full Access
+            </span>
+          ) : freeWithPt ? (
+            <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded bg-green-500/20 text-green-300 font-semibold border border-green-500/30">
+              <Unlock className="w-3.5 h-3.5" />
+              Free with PT Plan
             </span>
           ) : status === 'Approved' ? (
             <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded bg-green-500/20 text-green-300 font-semibold border border-green-500/30">

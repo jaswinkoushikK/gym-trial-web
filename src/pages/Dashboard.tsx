@@ -3237,6 +3237,7 @@ export default function Dashboard() {
               status={getDietPlanStatus(null)}
               price={customDietPrice}
               isOwner={isOwner}
+              freeWithPt={!isOwner && hasApprovedPtAccess(null)}
               userEmail={user.email}
               onRequestUnlock={handleRequestCustomDiet}
               onUpdatePrice={nextPrice => {
