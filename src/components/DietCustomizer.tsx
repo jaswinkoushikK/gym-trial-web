@@ -97,8 +97,10 @@ export default function DietCustomizer({
   onUpdatePrice: (nextPrice: number) => void
 }) {
   const unlocked = isOwner || status === 'Approved'
+  const detailsLocked = !isOwner && (status === 'Pending' || status === 'Approved')
   const [priceDraft, setPriceDraft] = useState(String(price))
   const [editingPrice, setEditingPrice] = useState(false)
+  const [showConfirm, setShowConfirm] = useState(false)
   const storageKey = userEmail ? `${STORAGE_KEY}_${userEmail.toLowerCase()}` : STORAGE_KEY
   const [profile, setProfile] = useState<CustomizerProfile>(() => {
     try {
@@ -228,16 +230,26 @@ export default function DietCustomizer({
         )}
       </div>
 
-      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {detailsLocked && (
+        <div className="px-4 py-2.5 rounded-lg bg-white/5 border border-white/15 text-xs text-gray-300 flex items-center gap-2">
+          <Lock className="w-4 h-4 text-yellow-500 shrink-0" />
+          <span>
+            <strong>Details Locked:</strong> You have already submitted this custom diet plan. Your height, weight, and preferences can no longer be changed.
+          </span>
+        </div>
+      )}
+
+      <div className={`grid sm:grid-cols-2 lg:grid-cols-4 gap-4 ${detailsLocked ? 'opacity-70' : ''}`}>
         <div>
           <label className="block text-xs text-gray-400 mb-1">Height (cm)</label>
           <input
             type="number"
             min={100}
             max={250}
+            disabled={detailsLocked}
             value={profile.heightCm}
             onChange={e => setProfile({ ...profile, heightCm: Math.max(100, Number(e.target.value) || 100) })}
-            className="w-full px-3 py-2 bg-black/40 border border-white/15 rounded text-sm"
+            className="w-full px-3 py-2 bg-black/40 border border-white/15 rounded text-sm disabled:cursor-not-allowed"
           />
         </div>
         <div>
@@ -246,9 +258,10 @@ export default function DietCustomizer({
             type="number"
             min={30}
             max={250}
+            disabled={detailsLocked}
             value={profile.weightKg}
             onChange={e => setProfile({ ...profile, weightKg: Math.max(30, Number(e.target.value) || 30) })}
-            className="w-full px-3 py-2 bg-black/40 border border-white/15 rounded text-sm"
+            className="w-full px-3 py-2 bg-black/40 border border-white/15 rounded text-sm disabled:cursor-not-allowed"
           />
         </div>
         <div>
@@ -257,17 +270,19 @@ export default function DietCustomizer({
             type="number"
             min={13}
             max={95}
+            disabled={detailsLocked}
             value={profile.age}
             onChange={e => setProfile({ ...profile, age: Math.max(13, Number(e.target.value) || 13) })}
-            className="w-full px-3 py-2 bg-black/40 border border-white/15 rounded text-sm"
+            className="w-full px-3 py-2 bg-black/40 border border-white/15 rounded text-sm disabled:cursor-not-allowed"
           />
         </div>
         <div>
           <label className="block text-xs text-gray-400 mb-1">Gender</label>
           <select
+            disabled={detailsLocked}
             value={profile.gender}
             onChange={e => setProfile({ ...profile, gender: e.target.value as Gender })}
-            className="w-full px-3 py-2 bg-black/40 border border-white/15 rounded text-sm"
+            className="w-full px-3 py-2 bg-black/40 border border-white/15 rounded text-sm disabled:cursor-not-allowed"
           >
             <option value="male">Male</option>
             <option value="female">Female</option>
@@ -276,9 +291,10 @@ export default function DietCustomizer({
         <div className="lg:col-span-2">
           <label className="block text-xs text-gray-400 mb-1">Activity Level</label>
           <select
+            disabled={detailsLocked}
             value={profile.activity}
             onChange={e => setProfile({ ...profile, activity: e.target.value as ActivityLevel })}
-            className="w-full px-3 py-2 bg-black/40 border border-white/15 rounded text-sm"
+            className="w-full px-3 py-2 bg-black/40 border border-white/15 rounded text-sm disabled:cursor-not-allowed"
           >
             {Object.entries(ACTIVITY_FACTORS).map(([k, v]) => (
               <option key={k} value={k}>
@@ -290,9 +306,10 @@ export default function DietCustomizer({
         <div>
           <label className="block text-xs text-gray-400 mb-1">Goal</label>
           <select
+            disabled={detailsLocked}
             value={profile.goal}
             onChange={e => setProfile({ ...profile, goal: e.target.value as Goal })}
-            className="w-full px-3 py-2 bg-black/40 border border-white/15 rounded text-sm"
+            className="w-full px-3 py-2 bg-black/40 border border-white/15 rounded text-sm disabled:cursor-not-allowed"
           >
             <option value="fat_loss">Fat Loss</option>
             <option value="maintenance">Maintenance</option>
@@ -302,9 +319,10 @@ export default function DietCustomizer({
         <div>
           <label className="block text-xs text-gray-400 mb-1">Food Preference</label>
           <select
+            disabled={detailsLocked}
             value={profile.foodPref}
             onChange={e => setProfile({ ...profile, foodPref: e.target.value as FoodPref })}
-            className="w-full px-3 py-2 bg-black/40 border border-white/15 rounded text-sm"
+            className="w-full px-3 py-2 bg-black/40 border border-white/15 rounded text-sm disabled:cursor-not-allowed"
           >
             <option value="veg">Vegetarian</option>
             <option value="non_veg">Non-Vegetarian</option>
@@ -414,15 +432,92 @@ export default function DietCustomizer({
           ) : (
             <button
               type="button"
-              onClick={onRequestUnlock}
+              onClick={() => setShowConfirm(true)}
               className="px-5 py-2.5 bg-yellow-500 hover:bg-yellow-400 text-black font-semibold rounded text-sm inline-flex items-center gap-2 transition-colors"
             >
               <Unlock className="w-4 h-4" />
               {status === 'Rejected'
-                ? `Request Again — ₹${price}`
+                ? `Review & Request Again — ₹${price}`
                 : `Buy Custom Plan — ₹${price}`}
             </button>
           )}
+        </div>
+      )}
+
+      {showConfirm && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-[#121212] border border-yellow-500/40 rounded-xl p-6 space-y-4 shadow-2xl">
+            <div>
+              <h3 className="text-xl font-bold flex items-center gap-2">
+                <Lock className="w-5 h-5 text-yellow-500" />
+                Confirm Your Diet Plan Details
+              </h3>
+              <p className="text-xs text-amber-300 mt-1.5 bg-amber-500/10 border border-amber-500/30 rounded px-3 py-2">
+                Important: Once you confirm and purchase this plan, you will <strong>not be able to edit</strong> your height, weight, age, goal, or food preference.
+              </p>
+            </div>
+
+            <div className="bg-white/5 border border-white/10 rounded-lg p-3.5 text-sm space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-gray-400">Height</span>
+                <span className="font-semibold">{profile.heightCm} cm</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-400">Weight</span>
+                <span className="font-semibold">{profile.weightKg} kg</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-400">Age / Gender</span>
+                <span className="font-semibold capitalize">
+                  {profile.age} yrs • {profile.gender}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-400">Activity</span>
+                <span className="font-semibold capitalize">{profile.activity}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-400">Goal</span>
+                <span className="font-semibold">{goalInfo.label}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-400">Food Preference</span>
+                <span className="font-semibold capitalize">
+                  {profile.foodPref.replace('_', '-')}
+                </span>
+              </div>
+              <div className="flex justify-between pt-2 mt-2 border-t border-white/10">
+                <span className="text-gray-400">BMI / Target Calories</span>
+                <span className="font-bold text-yellow-400">
+                  {bmi.toFixed(1)} • {targetCalories} kcal/day
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-400">Plan Price</span>
+                <span className="font-bold text-yellow-500">₹{price}</span>
+              </div>
+            </div>
+
+            <div className="flex gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowConfirm(false)}
+                className="flex-1 py-2.5 border border-white/20 hover:bg-white/10 rounded text-sm font-medium"
+              >
+                Go Back & Edit
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowConfirm(false)
+                  onRequestUnlock()
+                }}
+                className="flex-1 py-2.5 bg-yellow-500 hover:bg-yellow-400 text-black font-semibold rounded text-sm"
+              >
+                Confirm & Submit
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
