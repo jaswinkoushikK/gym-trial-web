@@ -129,6 +129,27 @@ export interface NotificationItem {
   recipientEmail?: string
 }
 
+export interface DietPlan {
+  id: number
+  name: string
+  goal: string
+  price: number
+  durationDays: number
+  calories: string
+  desc: string
+  meals: string[]
+}
+
+export interface DietPlanPurchase {
+  id: number
+  dietPlanId: number
+  dietPlanName: string
+  pricePaid: number
+  memberName: string
+  memberEmail: string
+  purchasedAt: string
+}
+
 export interface ActionResult {
   ok: boolean
   error?: string
@@ -156,6 +177,8 @@ const STORAGE_KEYS = {
   trainerAttendance: 'ironvault_trainer_attendance',
   notifications: 'ironvault_notifications',
   members: 'ironvault_members',
+  dietPlans: 'ironvault_diet_plans',
+  dietPlanPurchases: 'ironvault_diet_plan_purchases',
 } as const
 
 export const OWNER_EMAIL = (import.meta.env.VITE_OWNER_EMAIL || 'owner@ironvault.fit').toLowerCase()
@@ -172,6 +195,59 @@ const defaultTrainerAttendance: TrainerAttendanceRecord[] = []
 const defaultAttendance: AttendanceRecord[] = []
 
 const defaultNotifications: NotificationItem[] = []
+
+const defaultDietPlans: DietPlan[] = [
+  {
+    id: 1,
+    name: 'Lean Fat Loss Plan',
+    goal: 'Fat Loss',
+    price: 999,
+    durationDays: 30,
+    calories: '1800 kcal/day',
+    desc: 'High-protein calorie deficit plan crafted for steady fat loss while keeping muscle.',
+    meals: [
+      'Breakfast: 3 egg whites + 1 whole egg, oats (50g) & berries',
+      'Mid-Morning: Green tea + 10 almonds',
+      'Lunch: Grilled chicken breast / paneer (150g), brown rice (1 cup) & salad',
+      'Evening Snack: Greek yogurt / roasted chana + black coffee',
+      'Dinner: Baked fish / tofu (150g) with sautéed broccoli, zucchini & spinach',
+    ],
+  },
+  {
+    id: 2,
+    name: 'Muscle Gain Bulk Plan',
+    goal: 'Muscle Gain',
+    price: 1299,
+    durationDays: 30,
+    calories: '2800 kcal/day',
+    desc: 'Structured calorie surplus with balanced carbs and high protein for clean lean mass.',
+    meals: [
+      'Breakfast: 4 whole eggs, 2 whole-wheat toasts, peanut butter & banana shake',
+      'Mid-Morning: Whey protein scoop + handful of mixed nuts & dates',
+      'Lunch: Chicken breast / soya chunks (200g), basmati rice (1.5 cups) & dal',
+      'Pre-Workout: Sweet potato (150g) or banana + black coffee',
+      'Dinner: Lean beef / paneer bhurji (200g), 2 chapatis & mixed vegetables',
+    ],
+  },
+  {
+    id: 3,
+    name: 'Balanced Maintenance Plan',
+    goal: 'Maintenance',
+    price: 799,
+    durationDays: 30,
+    calories: '2200 kcal/day',
+    desc: 'Sustainable daily nutrition for energy, recovery, and overall athletic performance.',
+    meals: [
+      'Breakfast: Vegetable omelette / moong dal chilla + 1 fruit',
+      'Mid-Morning: Sprouts chaat or buttermilk',
+      'Lunch: 2 chapatis, dal/chicken curry, curd & cucumber salad',
+      'Evening Snack: Fruit smoothie or boiled eggs (2)',
+      'Dinner: Quinoa / rice bowl with grilled veggies & paneer / fish',
+    ],
+  },
+]
+
+const defaultDietPlanPurchases: DietPlanPurchase[] = []
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -240,6 +316,8 @@ interface GymContextValue {
   attendance: AttendanceRecord[]
   trainerAttendance: TrainerAttendanceRecord[]
   notifications: NotificationItem[]
+  dietPlans: DietPlan[]
+  dietPlanPurchases: DietPlanPurchase[]
   refreshData: () => Promise<void>
   login: (email: string, password: string) => ActionResult & { user?: User }
   signup: (data: Omit<StoredAccount, 'password'> & { password: string }) => ActionResult & { user?: User }
@@ -284,6 +362,11 @@ interface GymContextValue {
     memberEmail?: string,
     withinDays?: number,
   ) => ActionResult & { count?: number }
+  addDietPlan: (plan: Omit<DietPlan, 'id'>) => ActionResult
+  updateDietPlan: (id: number, patch: Partial<Omit<DietPlan, 'id'>>) => ActionResult
+  deleteDietPlan: (id: number) => ActionResult
+  purchaseDietPlan: (dietPlanId: number) => ActionResult
+  hasPurchasedDietPlan: (dietPlanId: number) => boolean
 }
 
 const GymContext = createContext<GymContextValue | null>(null)
@@ -321,6 +404,12 @@ export function GymProvider({ children }: { children: ReactNode }) {
   const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
     readJson<NotificationItem[]>(STORAGE_KEYS.notifications, defaultNotifications),
   )
+  const [dietPlans, setDietPlans] = useState<DietPlan[]>(() =>
+    readJson<DietPlan[]>(STORAGE_KEYS.dietPlans, defaultDietPlans),
+  )
+  const [dietPlanPurchases, setDietPlanPurchases] = useState<DietPlanPurchase[]>(() =>
+    readJson<DietPlanPurchase[]>(STORAGE_KEYS.dietPlanPurchases, defaultDietPlanPurchases),
+  )
 
   const isOwner = user?.role === 'owner' && user.email.toLowerCase() === OWNER_EMAIL
 
@@ -344,6 +433,8 @@ export function GymProvider({ children }: { children: ReactNode }) {
       taRes,
       maRes,
       notifRes,
+      dietRes,
+      dietPurchasesRes,
     ] = await Promise.all([
       client.from('plans').select('*').order('price', { ascending: true }),
       client.from('trainers').select('*').order('id', { ascending: true }),
@@ -355,6 +446,8 @@ export function GymProvider({ children }: { children: ReactNode }) {
       client.from('trainer_attendance').select('*').order('attendance_date', { ascending: false }),
       client.from('member_attendance').select('*').order('check_in_date', { ascending: false }),
       client.from('notifications').select('*').order('id', { ascending: false }),
+      client.from('diet_plans').select('*').order('id', { ascending: true }),
+      client.from('diet_plan_purchases').select('*').order('id', { ascending: false }),
     ])
 
     const anyOk =
@@ -501,6 +594,33 @@ export function GymProvider({ children }: { children: ReactNode }) {
         })),
       )
     }
+    if (!dietRes.error && dietRes.data) {
+      setDietPlans(
+        dietRes.data.map(d => ({
+          id: Number(d.id),
+          name: d.name,
+          goal: d.goal || 'Fitness',
+          price: Number(d.price),
+          durationDays: Number(d.duration_days || 30),
+          calories: d.calories || '2000 kcal/day',
+          desc: d.description || '',
+          meals: Array.isArray(d.meals) ? d.meals : [],
+        })),
+      )
+    }
+    if (!dietPurchasesRes.error && dietPurchasesRes.data) {
+      setDietPlanPurchases(
+        dietPurchasesRes.data.map(p => ({
+          id: Number(p.id),
+          dietPlanId: Number(p.diet_plan_id),
+          dietPlanName: p.diet_plan_name,
+          pricePaid: Number(p.price_paid || 0),
+          memberName: p.member_name,
+          memberEmail: p.member_email,
+          purchasedAt: p.purchased_at,
+        })),
+      )
+    }
   }
 
   // Initial hydrate + auto-refresh from Supabase Postgres
@@ -567,6 +687,14 @@ export function GymProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.members, JSON.stringify(members))
   }, [members])
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.dietPlans, JSON.stringify(dietPlans))
+  }, [dietPlans])
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.dietPlanPurchases, JSON.stringify(dietPlanPurchases))
+  }, [dietPlanPurchases])
 
   const login = (emailInput: string, password: string): ActionResult & { user?: User } => {
     const email = emailInput.trim().toLowerCase()
@@ -1604,6 +1732,178 @@ export function GymProvider({ children }: { children: ReactNode }) {
     return { ok: true, count: targets.length }
   }
 
+  const addDietPlan = (plan: Omit<DietPlan, 'id'>): ActionResult => {
+    const denied = requireOwner('diet plans')
+    if (denied) return denied
+    if (!plan.name.trim() || !plan.price || plan.price <= 0) {
+      return { ok: false, error: 'Diet plan name and a positive price are required.' }
+    }
+    const tempId = Date.now()
+    const nextPlan: DietPlan = {
+      id: tempId,
+      name: plan.name.trim(),
+      goal: plan.goal.trim() || 'Fitness',
+      price: Math.max(1, Math.round(Number(plan.price))),
+      durationDays: Math.max(1, Math.round(Number(plan.durationDays) || 30)),
+      calories: plan.calories.trim() || '2000 kcal/day',
+      desc: plan.desc.trim(),
+      meals: plan.meals.map(m => m.trim()).filter(Boolean),
+    }
+    setDietPlans(prev => [...prev, nextPlan])
+
+    if (supabase) {
+      supabase
+        .from('diet_plans')
+        .insert({
+          name: nextPlan.name,
+          goal: nextPlan.goal,
+          price: nextPlan.price,
+          duration_days: nextPlan.durationDays,
+          calories: nextPlan.calories,
+          description: nextPlan.desc,
+          meals: nextPlan.meals,
+        })
+        .select('id')
+        .single()
+        .then(({ data, error }) => {
+          syncError('addDietPlan', error)
+          if (data?.id) {
+            setDietPlans(prev =>
+              prev.map(d => (d.id === tempId ? { ...d, id: Number(data.id) } : d)),
+            )
+          }
+        })
+    }
+    return { ok: true }
+  }
+
+  const updateDietPlan = (id: number, patch: Partial<Omit<DietPlan, 'id'>>): ActionResult => {
+    const denied = requireOwner('diet plans')
+    if (denied) return denied
+    const target = dietPlans.find(d => d.id === id)
+    if (!target) return { ok: false, error: 'Diet plan not found.' }
+    if (patch.name !== undefined && !patch.name.trim()) {
+      return { ok: false, error: 'Diet plan name cannot be empty.' }
+    }
+    if (patch.price !== undefined && patch.price <= 0) {
+      return { ok: false, error: 'Price must be greater than 0.' }
+    }
+    const updated: DietPlan = {
+      ...target,
+      ...patch,
+      name: patch.name !== undefined ? patch.name.trim() : target.name,
+      goal: patch.goal !== undefined ? patch.goal.trim() : target.goal,
+      price: patch.price !== undefined ? Math.max(1, Math.round(Number(patch.price))) : target.price,
+      durationDays:
+        patch.durationDays !== undefined
+          ? Math.max(1, Math.round(Number(patch.durationDays) || target.durationDays))
+          : target.durationDays,
+      calories: patch.calories !== undefined ? patch.calories.trim() : target.calories,
+      desc: patch.desc !== undefined ? patch.desc.trim() : target.desc,
+      meals:
+        patch.meals !== undefined
+          ? patch.meals.map(m => m.trim()).filter(Boolean)
+          : target.meals,
+    }
+    setDietPlans(prev => prev.map(d => (d.id === id ? updated : d)))
+
+    if (supabase) {
+      supabase
+        .from('diet_plans')
+        .update({
+          name: updated.name,
+          goal: updated.goal,
+          price: updated.price,
+          duration_days: updated.durationDays,
+          calories: updated.calories,
+          description: updated.desc,
+          meals: updated.meals,
+        })
+        .eq('id', id)
+        .then(({ error }) => syncError('updateDietPlan', error))
+    }
+    return { ok: true }
+  }
+
+  const deleteDietPlan = (id: number): ActionResult => {
+    const denied = requireOwner('diet plans')
+    if (denied) return denied
+    setDietPlans(prev => prev.filter(d => d.id !== id))
+    setDietPlanPurchases(prev => prev.filter(p => p.dietPlanId !== id))
+    if (supabase) {
+      supabase
+        .from('diet_plans')
+        .delete()
+        .eq('id', id)
+        .then(({ error }) => syncError('deleteDietPlan', error))
+    }
+    return { ok: true }
+  }
+
+  const hasPurchasedDietPlan = (dietPlanId: number) => {
+    if (!user) return false
+    if (isOwner) return true
+    return dietPlanPurchases.some(
+      p =>
+        p.dietPlanId === dietPlanId &&
+        p.memberEmail.toLowerCase() === user.email.toLowerCase(),
+    )
+  }
+
+  const purchaseDietPlan = (dietPlanId: number): ActionResult => {
+    if (!user) return { ok: false, error: 'Please log in to purchase a diet plan.' }
+    const plan = dietPlans.find(d => d.id === dietPlanId)
+    if (!plan) return { ok: false, error: 'Diet plan not found.' }
+    if (
+      dietPlanPurchases.some(
+        p =>
+          p.dietPlanId === dietPlanId &&
+          p.memberEmail.toLowerCase() === user.email.toLowerCase(),
+      )
+    ) {
+      return { ok: true }
+    }
+    const purchasedAt = new Date().toISOString().slice(0, 10)
+    const tempId = Date.now()
+    const nextPurchase: DietPlanPurchase = {
+      id: tempId,
+      dietPlanId: plan.id,
+      dietPlanName: plan.name,
+      pricePaid: plan.price,
+      memberName: user.name,
+      memberEmail: user.email,
+      purchasedAt,
+    }
+    setDietPlanPurchases(prev => [nextPurchase, ...prev])
+
+    if (supabase) {
+      supabase
+        .from('diet_plan_purchases')
+        .upsert(
+          {
+            diet_plan_id: nextPurchase.dietPlanId,
+            diet_plan_name: nextPurchase.dietPlanName,
+            price_paid: nextPurchase.pricePaid,
+            member_name: nextPurchase.memberName,
+            member_email: nextPurchase.memberEmail,
+            purchased_at: nextPurchase.purchasedAt,
+          },
+          { onConflict: 'diet_plan_id,member_email' },
+        )
+        .select('id')
+        .single()
+        .then(({ data, error }) => {
+          syncError('purchaseDietPlan', error)
+          if (data?.id) {
+            setDietPlanPurchases(prev =>
+              prev.map(p => (p.id === tempId ? { ...p, id: Number(data.id) } : p)),
+            )
+          }
+        })
+    }
+    return { ok: true }
+  }
+
   return (
     <GymContext.Provider
       value={{
@@ -1621,6 +1921,8 @@ export function GymProvider({ children }: { children: ReactNode }) {
         attendance,
         trainerAttendance,
         notifications,
+        dietPlans,
+        dietPlanPurchases,
         refreshData: fetchAllFromSupabase,
         login,
         signup,
@@ -1653,6 +1955,11 @@ export function GymProvider({ children }: { children: ReactNode }) {
         notifyPendingFees,
         notifyAbsentMembers,
         notifyExpiringMembers,
+        addDietPlan,
+        updateDietPlan,
+        deleteDietPlan,
+        purchaseDietPlan,
+        hasPurchasedDietPlan,
       }}
     >
       {children}

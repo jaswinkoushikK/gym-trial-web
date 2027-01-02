@@ -18,14 +18,17 @@ import {
   Search,
   ShieldCheck,
   Trash2,
+  Unlock,
   User as UserIcon,
   UserX,
   Users,
+  Utensils,
   Wrench,
   X,
 } from 'lucide-react'
 import { useGym } from '../context/GymContext'
 import type {
+  DietPlan,
   EquipmentItem,
   GymClass,
   SubscriptionPlan,
@@ -42,6 +45,7 @@ type SectionId =
   | 'subscriptions'
   | 'equipment'
   | 'sessions'
+  | 'diet'
   | 'attendance'
   | 'payments'
   | 'notifications'
@@ -61,6 +65,7 @@ const NAV_ITEMS: {
   { id: 'subscriptions', label: 'Subscriptions', icon: Crown, ownerBadge: true },
   { id: 'equipment', label: 'Equipment', icon: Wrench, ownerBadge: true },
   { id: 'sessions', label: 'Sessions', icon: Dumbbell },
+  { id: 'diet', label: 'Diet Plan', icon: Utensils },
   { id: 'attendance', label: 'Attendance', icon: Calendar },
   { id: 'payments', label: 'Payments', icon: CreditCard },
   { id: 'notifications', label: 'Notifications', icon: Bell },
@@ -75,6 +80,16 @@ const emptyTrainerForm = {
   rating: '4.8',
   bio: '',
   img: 'https://images.unsplash.com/photo-1567013127542-490d757e51fc?w=400',
+}
+
+const emptyDietForm = {
+  name: '',
+  goal: 'Fat Loss',
+  price: '',
+  durationDays: '30',
+  calories: '2000 kcal/day',
+  desc: '',
+  meals: '',
 }
 
 const emptyPlanForm = {
@@ -123,6 +138,8 @@ export default function Dashboard() {
     attendance,
     trainerAttendance,
     notifications,
+    dietPlans,
+    dietPlanPurchases,
     refreshData,
     logout,
     updateProfile,
@@ -152,6 +169,11 @@ export default function Dashboard() {
     notifyPendingFees,
     notifyAbsentMembers,
     notifyExpiringMembers,
+    addDietPlan,
+    updateDietPlan,
+    deleteDietPlan,
+    purchaseDietPlan,
+    hasPurchasedDietPlan,
   } = useGym()
 
   const nav = useNavigate()
@@ -185,6 +207,9 @@ export default function Dashboard() {
   const [editingClassId, setEditingClassId] = useState<number | 'new' | null>(null)
   const [classForm, setClassForm] = useState(emptyClassForm)
 
+  const [editingDietId, setEditingDietId] = useState<number | 'new' | null>(null)
+  const [dietForm, setDietForm] = useState(emptyDietForm)
+
   useEffect(() => {
     if (!user) {
       nav('/login', { replace: true })
@@ -195,7 +220,13 @@ export default function Dashboard() {
 
   const selectTab = (id: SectionId) => {
     setFeedback(null)
-    if (id === 'bookings' || id === 'overview' || id === 'attendance' || id === 'notifications') {
+    if (
+      id === 'bookings' ||
+      id === 'overview' ||
+      id === 'attendance' ||
+      id === 'notifications' ||
+      id === 'diet'
+    ) {
       refreshData()
     }
     if (id === 'profile') {
@@ -571,6 +602,79 @@ export default function Dashboard() {
       if (editingClassId === cls.id) setEditingClassId(null)
     } else {
       showMessage('err', res.error || 'Action denied.')
+    }
+  }
+
+  const openNewDiet = () => {
+    setDietForm(emptyDietForm)
+    setEditingDietId('new')
+    setFeedback(null)
+  }
+
+  const openEditDiet = (plan: DietPlan) => {
+    setDietForm({
+      name: plan.name,
+      goal: plan.goal,
+      price: String(plan.price),
+      durationDays: String(plan.durationDays),
+      calories: plan.calories,
+      desc: plan.desc,
+      meals: plan.meals.join('\n'),
+    })
+    setEditingDietId(plan.id)
+    setFeedback(null)
+  }
+
+  const handleDietSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    const payload = {
+      name: dietForm.name,
+      goal: dietForm.goal,
+      price: Number(dietForm.price),
+      durationDays: Math.max(1, Number(dietForm.durationDays) || 30),
+      calories: dietForm.calories,
+      desc: dietForm.desc,
+      meals: dietForm.meals
+        .split('\n')
+        .map(m => m.trim())
+        .filter(Boolean),
+    }
+    const res =
+      editingDietId === 'new'
+        ? addDietPlan(payload)
+        : editingDietId !== null
+          ? updateDietPlan(editingDietId, payload)
+          : { ok: false, error: 'Nothing selected to save.' }
+
+    if (res.ok) {
+      showMessage(
+        'ok',
+        editingDietId === 'new'
+          ? `Added diet plan "${payload.name}".`
+          : `Updated diet plan "${payload.name}".`,
+      )
+      setEditingDietId(null)
+    } else {
+      showMessage('err', res.error || 'Action denied.')
+    }
+  }
+
+  const handleDeleteDiet = (plan: DietPlan) => {
+    const res = deleteDietPlan(plan.id)
+    if (res.ok) {
+      showMessage('ok', `Deleted diet plan "${plan.name}".`)
+      if (editingDietId === plan.id) setEditingDietId(null)
+    } else {
+      showMessage('err', res.error || 'Action denied.')
+    }
+  }
+
+  const handleBuyDietPlan = (plan: DietPlan) => {
+    const res = purchaseDietPlan(plan.id)
+    if (res.ok) {
+      showMessage('ok', `Unlocked "${plan.name}"! Your full meal schedule is now available below.`)
+    } else {
+      showMessage('err', res.error || 'Could not purchase diet plan.')
     }
   }
 
@@ -2312,6 +2416,295 @@ export default function Dashboard() {
                 )
               })}
             </div>
+          </div>
+        )}
+
+        {active === 'diet' && (
+          <div className="space-y-8">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h1 className="text-2xl font-bold flex items-center gap-2">
+                  <Utensils className="w-6 h-6 text-yellow-500" />
+                  {isOwner ? 'Diet Plans & Purchases' : 'Diet Plans'}
+                </h1>
+                <p className="text-gray-400 text-sm mt-1">
+                  {isOwner
+                    ? 'Create or edit diet plans and see every customer who unlocked a plan.'
+                    : 'Diet plans stay locked until purchased. Buy a plan to unlock your complete daily meal schedule instantly.'}
+                </p>
+              </div>
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={openNewDiet}
+                  className="px-4 py-2 bg-yellow-500 hover:bg-yellow-400 text-black font-semibold rounded text-sm flex items-center gap-2"
+                >
+                  <Plus className="w-4 h-4" />
+                  Add Diet Plan
+                </button>
+              )}
+            </div>
+
+            {isOwner && editingDietId !== null && (
+              <form
+                onSubmit={handleDietSubmit}
+                className="bg-white/5 border border-yellow-500/40 rounded-xl p-5 space-y-4"
+              >
+                <div className="flex items-center justify-between">
+                  <h2 className="font-bold text-lg">
+                    {editingDietId === 'new' ? 'Add New Diet Plan' : 'Edit Diet Plan'}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setEditingDietId(null)}
+                    className="text-gray-400 hover:text-white"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+                <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="lg:col-span-2">
+                    <label className="block text-xs text-gray-400 mb-1">Plan Name</label>
+                    <input
+                      required
+                      value={dietForm.name}
+                      onChange={e => setDietForm({ ...dietForm, name: e.target.value })}
+                      placeholder="e.g. Keto Fat Loss Plan"
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Goal</label>
+                    <input
+                      required
+                      value={dietForm.goal}
+                      onChange={e => setDietForm({ ...dietForm, goal: e.target.value })}
+                      placeholder="Fat Loss / Muscle Gain"
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Price (₹)</label>
+                    <input
+                      required
+                      type="number"
+                      min={1}
+                      value={dietForm.price}
+                      onChange={e => setDietForm({ ...dietForm, price: e.target.value })}
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Duration (days)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={dietForm.durationDays}
+                      onChange={e => setDietForm({ ...dietForm, durationDays: e.target.value })}
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                  <div className="lg:col-span-3">
+                    <label className="block text-xs text-gray-400 mb-1">Daily Calories</label>
+                    <input
+                      value={dietForm.calories}
+                      onChange={e => setDietForm({ ...dietForm, calories: e.target.value })}
+                      placeholder="e.g. 2200 kcal/day"
+                      className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">Short Description</label>
+                  <input
+                    value={dietForm.desc}
+                    onChange={e => setDietForm({ ...dietForm, desc: e.target.value })}
+                    placeholder="Summary visible before purchase"
+                    className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">
+                    Full Meal Schedule (one meal per line — locked until customer purchases)
+                  </label>
+                  <textarea
+                    rows={5}
+                    value={dietForm.meals}
+                    onChange={e => setDietForm({ ...dietForm, meals: e.target.value })}
+                    placeholder={'Breakfast: 3 eggs + oats\nLunch: Grilled chicken + brown rice'}
+                    className="w-full px-3 py-2 bg-black/40 rounded border border-white/10 text-sm"
+                  />
+                </div>
+                <div className="flex gap-3">
+                  <button
+                    type="submit"
+                    className="px-5 py-2 bg-yellow-500 text-black font-semibold rounded text-sm hover:bg-yellow-400"
+                  >
+                    {editingDietId === 'new' ? 'Create Diet Plan' : 'Save Changes'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingDietId(null)}
+                    className="px-5 py-2 border border-white/20 rounded text-sm"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {dietPlans.map(plan => {
+                const unlocked = hasPurchasedDietPlan(plan.id)
+                const buyersCount = dietPlanPurchases.filter(p => p.dietPlanId === plan.id).length
+                return (
+                  <div
+                    key={plan.id}
+                    className={`bg-white/5 rounded-xl border p-5 flex flex-col ${
+                      unlocked ? 'border-green-500/40' : 'border-white/10'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2 mb-2">
+                      <div>
+                        <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-yellow-500/20 text-yellow-400 font-semibold">
+                          {plan.goal}
+                        </span>
+                        <h3 className="text-lg font-bold mt-2">{plan.name}</h3>
+                      </div>
+                      {isOwner ? (
+                        <span className="text-xs px-2 py-0.5 rounded bg-white/10 text-gray-300 shrink-0">
+                          {buyersCount} sold
+                        </span>
+                      ) : unlocked ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-green-500/20 text-green-300 font-semibold shrink-0">
+                          <Unlock className="w-3 h-3" />
+                          Unlocked
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-white/10 text-gray-300 font-semibold shrink-0">
+                          <Lock className="w-3 h-3 text-yellow-500" />
+                          Locked
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-baseline gap-2 my-2">
+                      <span className="text-2xl font-bold text-yellow-500">₹{plan.price}</span>
+                      <span className="text-xs text-gray-400">
+                        • {plan.durationDays} days • {plan.calories}
+                      </span>
+                    </div>
+                    <p className="text-sm text-gray-300 mb-4">{plan.desc}</p>
+
+                    {unlocked ? (
+                      <div className="flex-1 bg-black/30 rounded-lg border border-green-500/25 p-3.5 mb-4">
+                        <div className="text-xs font-semibold text-green-300 mb-2 flex items-center gap-1.5">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Full Daily Meal Schedule
+                        </div>
+                        <ul className="space-y-1.5 text-xs text-gray-200">
+                          {plan.meals.map((meal, idx) => (
+                            <li key={idx} className="leading-relaxed">
+                              • {meal}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : (
+                      <div className="flex-1 relative rounded-lg border border-dashed border-white/20 bg-black/40 p-4 mb-4 flex flex-col items-center justify-center text-center min-h-[140px]">
+                        <div className="w-10 h-10 rounded-full bg-yellow-500/10 border border-yellow-500/30 flex items-center justify-center mb-2">
+                          <Lock className="w-5 h-5 text-yellow-500" />
+                        </div>
+                        <div className="text-sm font-semibold text-gray-200">
+                          Meal Schedule Locked
+                        </div>
+                        <p className="text-xs text-gray-400 mt-1">
+                          Buy this diet plan to unlock all {plan.meals.length} daily meals.
+                        </p>
+                      </div>
+                    )}
+
+                    {isOwner ? (
+                      <div className="flex gap-2 mt-auto">
+                        <button
+                          type="button"
+                          onClick={() => openEditDiet(plan)}
+                          className="flex-1 py-2 bg-white/10 hover:bg-white/20 rounded text-sm flex items-center justify-center gap-1.5"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDiet(plan)}
+                          className="px-3 py-2 bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded text-sm"
+                          aria-label={`Delete ${plan.name}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ) : unlocked ? (
+                      <div className="mt-auto text-center py-2 text-xs font-semibold text-green-300 bg-green-500/10 border border-green-500/30 rounded">
+                        Purchased & Unlocked
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleBuyDietPlan(plan)}
+                        className="mt-auto w-full py-2.5 bg-yellow-500 hover:bg-yellow-400 text-black font-semibold rounded text-sm flex items-center justify-center gap-2 transition-colors"
+                      >
+                        <Unlock className="w-4 h-4" />
+                        Buy Diet Plan — ₹{plan.price}
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+
+            {isOwner && (
+              <div className="bg-white/5 rounded-xl border border-white/10 overflow-hidden">
+                <div className="px-4 py-3 border-b border-white/10 font-bold text-sm flex items-center justify-between">
+                  <span>Customers Who Purchased Diet Plans</span>
+                  <span className="text-xs font-normal text-gray-400">
+                    {dietPlanPurchases.length} total purchase{dietPlanPurchases.length === 1 ? '' : 's'}
+                  </span>
+                </div>
+                {dietPlanPurchases.length === 0 ? (
+                  <div className="p-6 text-sm text-gray-400 text-center">
+                    No diet plan purchases yet. When a customer buys a plan, it will appear here and unlock automatically for them.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm text-left">
+                      <thead className="bg-white/5 text-gray-400">
+                        <tr>
+                          <th className="px-4 py-2.5">Customer</th>
+                          <th className="px-4 py-2.5">Diet Plan</th>
+                          <th className="px-4 py-2.5">Price Paid</th>
+                          <th className="px-4 py-2.5">Purchased On</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/10">
+                        {dietPlanPurchases.map(p => (
+                          <tr key={p.id}>
+                            <td className="px-4 py-3">
+                              <div className="font-medium">{p.memberName}</div>
+                              <div className="text-xs text-gray-400">{p.memberEmail}</div>
+                            </td>
+                            <td className="px-4 py-3 text-yellow-500 font-medium">
+                              {p.dietPlanName}
+                            </td>
+                            <td className="px-4 py-3 font-semibold">₹{p.pricePaid}</td>
+                            <td className="px-4 py-3 text-gray-400">{p.purchasedAt}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
