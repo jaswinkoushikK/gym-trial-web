@@ -1,15 +1,42 @@
 import { useState } from 'react'
+import type { FormEvent } from 'react'
+import { supabase } from '../lib/supabase'
 
 export default function Contact() {
   const [form, setForm] = useState({ name: '', email: '', subject: '', message: '' })
   const [msg, setMsg] = useState('')
-  const submit = (e: React.FormEvent) => {
+  const [isErr, setIsErr] = useState(false)
+  const [sending, setSending] = useState(false)
+
+  const submit = async (e: FormEvent) => {
     e.preventDefault()
-    if (!form.name || !form.email || !form.message) return setMsg('Fill required fields')
+    if (!form.name || !form.email || !form.message) {
+      setIsErr(true)
+      return setMsg('Fill required fields')
+    }
+    setSending(true)
+    setIsErr(false)
+    if (supabase) {
+      const { error } = await supabase.from('contact_messages').insert({
+        name: form.name.trim(),
+        email: form.email.trim(),
+        subject: form.subject.trim(),
+        message: form.message.trim(),
+      })
+      if (error) {
+        setIsErr(true)
+        setMsg(`Could not send message: ${error.message}`)
+        setSending(false)
+        return
+      }
+    }
     setMsg('Message sent successfully!')
     setForm({ name: '', email: '', subject: '', message: '' })
+    setSending(false)
   }
+
   const u = (k: string, v: string) => setForm({ ...form, [k]: v })
+
   return (
     <div className="max-w-4xl mx-auto px-6 py-16 grid md:grid-cols-2 gap-8">
       <div>
@@ -25,8 +52,10 @@ export default function Contact() {
         <input value={form.email} onChange={e => u('email', e.target.value)} placeholder="Email" className="w-full px-4 py-2 bg-white/5 rounded border border-white/10" />
         <input value={form.subject} onChange={e => u('subject', e.target.value)} placeholder="Subject" className="w-full px-4 py-2 bg-white/5 rounded border border-white/10" />
         <textarea value={form.message} onChange={e => u('message', e.target.value)} placeholder="Message" rows={4} className="w-full px-4 py-2 bg-white/5 rounded border border-white/10" />
-        <button className="px-6 py-2 bg-yellow-500 text-black rounded font-semibold">Send</button>
-        {msg && <p className="text-green-400 text-sm">{msg}</p>}
+        <button disabled={sending} className="px-6 py-2 bg-yellow-500 text-black rounded font-semibold disabled:opacity-60">
+          {sending ? 'Sending...' : 'Send'}
+        </button>
+        {msg && <p className={`${isErr ? 'text-red-400' : 'text-green-400'} text-sm`}>{msg}</p>}
       </form>
     </div>
   )

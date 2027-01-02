@@ -95,6 +95,7 @@ export default function Dashboard() {
   const {
     user,
     isOwner,
+    dbConnected,
     trainers,
     plans,
     equipment,
@@ -477,18 +478,26 @@ export default function Dashboard() {
   return (
     <div className="max-w-7xl mx-auto px-6 py-8 flex flex-col md:flex-row gap-6">
       <aside className="w-full md:w-64 shrink-0 bg-white/5 rounded-xl p-4 border border-white/10 h-fit">
-        <div className="mb-4 pb-4 border-b border-white/10 flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="font-semibold truncate">{user.name}</div>
-            <div className="text-xs text-gray-400 truncate">{user.email}</div>
+        <div className="mb-4 pb-4 border-b border-white/10 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="font-semibold truncate">{user.name}</div>
+              <div className="text-xs text-gray-400 truncate">{user.email}</div>
+            </div>
+            <span
+              className={`text-[10px] uppercase tracking-wider px-2 py-0.5 rounded font-semibold shrink-0 ${
+                isOwner ? 'bg-yellow-500 text-black' : 'bg-white/10 text-gray-300'
+              }`}
+            >
+              {isOwner ? 'Owner' : 'Member'}
+            </span>
           </div>
-          <span
-            className={`text-[10px] uppercase tracking-wider px-2 py-0.5 rounded font-semibold shrink-0 ${
-              isOwner ? 'bg-yellow-500 text-black' : 'bg-white/10 text-gray-300'
-            }`}
-          >
-            {isOwner ? 'Owner' : 'Member'}
-          </span>
+          <div className="flex items-center gap-1.5 text-[11px] text-gray-400">
+            <span
+              className={`w-2 h-2 rounded-full ${dbConnected ? 'bg-green-400' : 'bg-gray-500'}`}
+            />
+            <span>{dbConnected ? 'Supabase DB Connected' : 'Local Cache Mode'}</span>
+          </div>
         </div>
 
         <nav className="flex md:flex-col gap-1 overflow-x-auto pb-2 md:pb-0">

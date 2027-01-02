@@ -6,6 +6,7 @@ import {
   plans as defaultPlans,
   trainers as defaultTrainers,
 } from '../data/mock'
+import { supabase } from '../lib/supabase'
 
 export type UserRole = 'owner' | 'member'
 
@@ -279,6 +280,7 @@ const defaultNotifications: NotificationItem[] = [
     message: 'Your PREMIUM plan is active through 2027-01-15.',
     time: '2 hours ago',
     read: false,
+    category: 'general',
   },
   {
     id: 2,
@@ -286,6 +288,7 @@ const defaultNotifications: NotificationItem[] = [
     message: 'HIIT with Arjun Mehta starts Wednesday at 18:00.',
     time: '1 day ago',
     read: false,
+    category: 'general',
   },
   {
     id: 3,
@@ -293,6 +296,7 @@ const defaultNotifications: NotificationItem[] = [
     message: 'Check in at the front desk or from your Attendance tab.',
     time: '5 days ago',
     read: true,
+    category: 'general',
   },
 ]
 
@@ -323,9 +327,14 @@ function hydrateUser(): User | null {
   }
 }
 
+function syncError(scope: string, error: { message: string } | null) {
+  if (error) console.warn(`[Supabase ${scope}]`, error.message)
+}
+
 interface GymContextValue {
   user: User | null
   isOwner: boolean
+  dbConnected: boolean
   trainers: Trainer[]
   plans: SubscriptionPlan[]
   equipment: EquipmentItem[]
@@ -377,6 +386,7 @@ const GymContext = createContext<GymContextValue | null>(null)
 
 export function GymProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(() => hydrateUser())
+  const [dbConnected, setDbConnected] = useState(false)
   const [trainers, setTrainers] = useState<Trainer[]>(() =>
     readJson<Trainer[]>(STORAGE_KEYS.trainers, defaultTrainers),
   )
@@ -413,6 +423,175 @@ export function GymProvider({ children }: { children: ReactNode }) {
         .map(b => b.classId)
     : []
 
+  // Initial hydrate from Supabase Postgres
+  useEffect(() => {
+    const client = supabase
+    if (!client) return
+    let active = true
+
+    async function loadFromSupabase() {
+      const [
+        plansRes,
+        trainersRes,
+        equipmentRes,
+        membersRes,
+        tbRes,
+        sbRes,
+        taRes,
+        maRes,
+        notifRes,
+      ] = await Promise.all([
+        client!.from('plans').select('*').order('price', { ascending: true }),
+        client!.from('trainers').select('*').order('id', { ascending: true }),
+        client!.from('equipment').select('*').order('id', { ascending: true }),
+        client!.from('members').select('*').order('id', { ascending: true }),
+        client!.from('trainer_bookings').select('*').order('id', { ascending: false }),
+        client!.from('session_bookings').select('*').order('id', { ascending: false }),
+        client!.from('trainer_attendance').select('*').order('attendance_date', { ascending: false }),
+        client!.from('member_attendance').select('*').order('check_in_date', { ascending: false }),
+        client!.from('notifications').select('*').order('id', { ascending: false }),
+      ])
+
+      if (!active) return
+
+      const anyOk =
+        !plansRes.error ||
+        !trainersRes.error ||
+        !equipmentRes.error ||
+        !tbRes.error ||
+        !sbRes.error
+      if (anyOk) setDbConnected(true)
+
+      if (!plansRes.error && plansRes.data) {
+        setPlans(
+          plansRes.data.map(p => ({
+            id: p.id,
+            name: p.name,
+            price: Number(p.price),
+            desc: p.description || '',
+            benefits: Array.isArray(p.benefits) ? p.benefits : [],
+            popular: Boolean(p.popular),
+          })),
+        )
+      }
+      if (!trainersRes.error && trainersRes.data) {
+        setTrainers(
+          trainersRes.data.map(t => ({
+            id: Number(t.id),
+            name: t.name,
+            spec: t.spec,
+            exp: Number(t.exp),
+            rating: Number(t.rating),
+            bio: t.bio || '',
+            img: t.img || '',
+          })),
+        )
+      }
+      if (!equipmentRes.error && equipmentRes.data) {
+        setEquipment(
+          equipmentRes.data.map(e => ({
+            id: Number(e.id),
+            name: e.name,
+            cat: e.cat,
+            desc: e.description || '',
+            img: e.img || '',
+            purpose: e.purpose || '',
+            muscles: e.muscles || '',
+            level: e.level || 'Beginner',
+            underMaintenance: Boolean(e.under_maintenance),
+            maintenanceNote: e.maintenance_note || '',
+          })),
+        )
+      }
+      if (!membersRes.error && membersRes.data) {
+        setMembers(
+          membersRes.data.map(m => ({
+            id: Number(m.id),
+            name: m.name,
+            email: m.email,
+            mobile: m.mobile || '',
+            planName: m.plan_name || 'PREMIUM',
+            feeDueDate: m.fee_due_date || '2027-01-15',
+            feeAmount: Number(m.fee_amount || 2999),
+            feeStatus: (m.fee_status as GymMember['feeStatus']) || 'Pending',
+            lastVisitDate: m.last_visit_date || '',
+            daysAbsent: Number(m.days_absent || 0),
+          })),
+        )
+      }
+      if (!tbRes.error && tbRes.data) {
+        setTrainerBookings(
+          tbRes.data.map(b => ({
+            id: Number(b.id),
+            trainerId: Number(b.trainer_id),
+            trainerName: b.trainer_name,
+            memberName: b.member_name,
+            memberEmail: b.member_email,
+            preferredDate: b.preferred_date,
+            preferredTime: b.preferred_time,
+            notes: b.notes || '',
+            bookedAt: b.booked_at,
+            status: (b.status as TrainerBooking['status']) || 'Confirmed',
+          })),
+        )
+      }
+      if (!sbRes.error && sbRes.data) {
+        setSessionBookings(
+          sbRes.data.map(b => ({
+            id: Number(b.id),
+            classId: Number(b.class_id),
+            className: b.class_name,
+            trainerName: b.trainer_name,
+            schedule: b.schedule,
+            memberName: b.member_name,
+            memberEmail: b.member_email,
+            bookedAt: b.booked_at,
+          })),
+        )
+      }
+      if (!taRes.error && taRes.data) {
+        setTrainerAttendance(
+          taRes.data.map(r => ({
+            trainerId: Number(r.trainer_id),
+            trainerName: r.trainer_name,
+            date: r.attendance_date,
+            status: r.status as TrainerAttendanceStatus,
+            markedAt: r.marked_at,
+          })),
+        )
+      }
+      if (!maRes.error && maRes.data && maRes.data.length > 0) {
+        setAttendance(
+          maRes.data.map(r => ({
+            date: r.check_in_date,
+            time: r.check_in_time,
+            activity: r.activity,
+          })),
+        )
+      }
+      if (!notifRes.error && notifRes.data) {
+        setNotifications(
+          notifRes.data.map(n => ({
+            id: Number(n.id),
+            title: n.title,
+            message: n.message,
+            time: n.time_label || 'Just now',
+            read: Boolean(n.is_read),
+            category: (n.category as NotificationItem['category']) || 'general',
+            recipientName: n.recipient_name || undefined,
+            recipientEmail: n.recipient_email || undefined,
+          })),
+        )
+      }
+    }
+
+    loadFromSupabase()
+    return () => {
+      active = false
+    }
+  }, [])
+
+  // Keep localStorage mirrored as instant offline cache
   useEffect(() => {
     if (user) {
       localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user))
@@ -484,11 +663,12 @@ export function GymProvider({ children }: { children: ReactNode }) {
       return { ok: false, error: 'Incorrect password.' }
     }
 
+    const dbMember = members.find(m => m.email.toLowerCase() === email)
     const memberUser: User = {
-      name: existing?.name || 'Member',
-      email: existing?.email || emailInput.trim(),
+      name: existing?.name || dbMember?.name || emailInput.split('@')[0] || 'Member',
+      email: existing?.email || dbMember?.email || emailInput.trim(),
       role: 'member',
-      mobile: existing?.mobile || '',
+      mobile: existing?.mobile || dbMember?.mobile || '',
       dob: existing?.dob || '',
       gender: existing?.gender || '',
       planId: 'premium',
@@ -518,6 +698,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
     }
     localStorage.setItem(STORAGE_KEYS.accounts, JSON.stringify([...filtered, nextAccount]))
 
+    const today = new Date().toISOString().slice(0, 10)
     const newUser: User = {
       name: nextAccount.name,
       email: nextAccount.email,
@@ -529,6 +710,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
       expiry: '2027-01-15',
     }
     setUser(newUser)
+
     setMembers(prev => {
       if (prev.some(m => m.email.toLowerCase() === email)) return prev
       const nextId = prev.reduce((max, m) => Math.max(max, m.id), 0) + 1
@@ -542,12 +724,39 @@ export function GymProvider({ children }: { children: ReactNode }) {
           feeDueDate: '2027-01-15',
           feeAmount: 2999,
           feeStatus: 'Pending',
-          lastVisitDate: new Date().toISOString().slice(0, 10),
+          lastVisitDate: today,
           daysAbsent: 0,
         },
         ...prev,
       ]
     })
+
+    if (supabase) {
+      supabase
+        .from('members')
+        .upsert(
+          {
+            name: nextAccount.name,
+            email: nextAccount.email,
+            mobile: nextAccount.mobile || '',
+            dob: nextAccount.dob || '',
+            gender: nextAccount.gender || '',
+            password: nextAccount.password,
+            role: 'member',
+            plan_id: 'premium',
+            plan_name: 'PREMIUM',
+            fee_due_date: '2027-01-15',
+            fee_amount: 2999,
+            fee_status: 'Pending',
+            last_visit_date: today,
+            days_absent: 0,
+            expiry: '2027-01-15',
+          },
+          { onConflict: 'email' },
+        )
+        .then(({ error }) => syncError('signup member', error))
+    }
+
     return { ok: true, user: newUser }
   }
 
@@ -561,7 +770,21 @@ export function GymProvider({ children }: { children: ReactNode }) {
     if (!user) return { ok: false, error: 'Not signed in.' }
     const nextName = patch.name !== undefined ? patch.name.trim() : user.name
     if (!nextName) return { ok: false, error: 'Name cannot be empty.' }
-    setUser({ ...user, ...patch, name: nextName })
+    const nextUser = { ...user, ...patch, name: nextName }
+    setUser(nextUser)
+
+    if (supabase && !isOwner) {
+      supabase
+        .from('members')
+        .update({
+          name: nextUser.name,
+          mobile: nextUser.mobile || '',
+          dob: nextUser.dob || '',
+          gender: nextUser.gender || '',
+        })
+        .eq('email', nextUser.email)
+        .then(({ error }) => syncError('updateProfile', error))
+    }
     return { ok: true }
   }
 
@@ -578,22 +801,33 @@ export function GymProvider({ children }: { children: ReactNode }) {
     if (!trainer.name.trim() || !trainer.spec.trim()) {
       return { ok: false, error: 'Trainer name and specialization are required.' }
     }
-    setTrainers(prev => {
-      const nextId = prev.reduce((max, t) => Math.max(max, t.id), 0) + 1
-      return [
-        ...prev,
-        {
-          ...trainer,
-          id: nextId,
-          name: trainer.name.trim(),
-          spec: trainer.spec.trim(),
-          bio: trainer.bio.trim(),
-          img:
-            trainer.img.trim() ||
-            'https://images.unsplash.com/photo-1567013127542-490d757e51fc?w=400',
-        },
-      ]
-    })
+    const nextTrainer: Trainer = {
+      id: trainers.reduce((max, t) => Math.max(max, t.id), 0) + 1,
+      name: trainer.name.trim(),
+      spec: trainer.spec.trim(),
+      exp: trainer.exp,
+      rating: trainer.rating,
+      bio: trainer.bio.trim(),
+      img:
+        trainer.img.trim() ||
+        'https://images.unsplash.com/photo-1567013127542-490d757e51fc?w=400',
+    }
+    setTrainers(prev => [...prev, nextTrainer])
+
+    if (supabase) {
+      supabase
+        .from('trainers')
+        .insert({
+          id: nextTrainer.id,
+          name: nextTrainer.name,
+          spec: nextTrainer.spec,
+          exp: nextTrainer.exp,
+          rating: nextTrainer.rating,
+          bio: nextTrainer.bio,
+          img: nextTrainer.img,
+        })
+        .then(({ error }) => syncError('addTrainer', error))
+    }
     return { ok: true }
   }
 
@@ -617,6 +851,21 @@ export function GymProvider({ children }: { children: ReactNode }) {
           : t,
       ),
     )
+
+    if (supabase) {
+      const dbPatch: Record<string, unknown> = {}
+      if (patch.name !== undefined) dbPatch.name = patch.name.trim()
+      if (patch.spec !== undefined) dbPatch.spec = patch.spec.trim()
+      if (patch.exp !== undefined) dbPatch.exp = patch.exp
+      if (patch.rating !== undefined) dbPatch.rating = patch.rating
+      if (patch.bio !== undefined) dbPatch.bio = patch.bio.trim()
+      if (patch.img !== undefined) dbPatch.img = patch.img.trim()
+      supabase
+        .from('trainers')
+        .update(dbPatch)
+        .eq('id', id)
+        .then(({ error }) => syncError('updateTrainer', error))
+    }
     return { ok: true }
   }
 
@@ -624,6 +873,13 @@ export function GymProvider({ children }: { children: ReactNode }) {
     const denied = requireOwner('trainer profiles')
     if (denied) return denied
     setTrainers(prev => prev.filter(t => t.id !== id))
+    if (supabase) {
+      supabase
+        .from('trainers')
+        .delete()
+        .eq('id', id)
+        .then(({ error }) => syncError('deleteTrainer', error))
+    }
     return { ok: true }
   }
 
@@ -642,16 +898,29 @@ export function GymProvider({ children }: { children: ReactNode }) {
     if (plans.some(p => p.id === slug)) {
       return { ok: false, error: 'A subscription plan with that name already exists.' }
     }
-    setPlans(prev => [
-      ...prev,
-      {
-        ...plan,
-        id: slug,
-        name,
-        desc: plan.desc.trim(),
-        benefits: plan.benefits.map(b => b.trim()).filter(Boolean),
-      },
-    ])
+    const nextPlan: SubscriptionPlan = {
+      id: slug,
+      name,
+      price: plan.price,
+      desc: plan.desc.trim(),
+      benefits: plan.benefits.map(b => b.trim()).filter(Boolean),
+      popular: Boolean(plan.popular),
+    }
+    setPlans(prev => [...prev, nextPlan])
+
+    if (supabase) {
+      supabase
+        .from('plans')
+        .insert({
+          id: nextPlan.id,
+          name: nextPlan.name,
+          price: nextPlan.price,
+          description: nextPlan.desc,
+          benefits: nextPlan.benefits,
+          popular: nextPlan.popular,
+        })
+        .then(({ error }) => syncError('addPlan', error))
+    }
     return { ok: true }
   }
 
@@ -680,6 +949,20 @@ export function GymProvider({ children }: { children: ReactNode }) {
           : p,
       ),
     )
+
+    if (supabase) {
+      const dbPatch: Record<string, unknown> = {}
+      if (patch.name !== undefined) dbPatch.name = patch.name.trim().toUpperCase()
+      if (patch.price !== undefined) dbPatch.price = patch.price
+      if (patch.desc !== undefined) dbPatch.description = patch.desc.trim()
+      if (patch.benefits !== undefined) dbPatch.benefits = patch.benefits.map(b => b.trim()).filter(Boolean)
+      if (patch.popular !== undefined) dbPatch.popular = Boolean(patch.popular)
+      supabase
+        .from('plans')
+        .update(dbPatch)
+        .eq('id', id)
+        .then(({ error }) => syncError('updatePlan', error))
+    }
     return { ok: true }
   }
 
@@ -687,6 +970,13 @@ export function GymProvider({ children }: { children: ReactNode }) {
     const denied = requireOwner('subscriptions')
     if (denied) return denied
     setPlans(prev => prev.filter(p => p.id !== id))
+    if (supabase) {
+      supabase
+        .from('plans')
+        .delete()
+        .eq('id', id)
+        .then(({ error }) => syncError('deletePlan', error))
+    }
     return { ok: true }
   }
 
@@ -696,27 +986,39 @@ export function GymProvider({ children }: { children: ReactNode }) {
     if (!item.name.trim() || !item.cat.trim()) {
       return { ok: false, error: 'Equipment name and category are required.' }
     }
-    setEquipment(prev => {
-      const nextId = prev.reduce((max, e) => Math.max(max, e.id), 0) + 1
-      return [
-        ...prev,
-        {
-          ...item,
-          id: nextId,
-          name: item.name.trim(),
-          cat: item.cat.trim(),
-          desc: item.desc.trim(),
-          purpose: item.purpose.trim(),
-          muscles: item.muscles.trim(),
-          level: item.level.trim() || 'Beginner',
-          img:
-            item.img.trim() ||
-            'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=400',
-          underMaintenance: Boolean(item.underMaintenance),
-          maintenanceNote: item.maintenanceNote?.trim() || '',
-        },
-      ]
-    })
+    const nextItem: EquipmentItem = {
+      id: equipment.reduce((max, e) => Math.max(max, e.id), 0) + 1,
+      name: item.name.trim(),
+      cat: item.cat.trim(),
+      desc: item.desc.trim(),
+      purpose: item.purpose.trim(),
+      muscles: item.muscles.trim(),
+      level: item.level.trim() || 'Beginner',
+      img:
+        item.img.trim() ||
+        'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=400',
+      underMaintenance: Boolean(item.underMaintenance),
+      maintenanceNote: item.maintenanceNote?.trim() || '',
+    }
+    setEquipment(prev => [...prev, nextItem])
+
+    if (supabase) {
+      supabase
+        .from('equipment')
+        .insert({
+          id: nextItem.id,
+          name: nextItem.name,
+          cat: nextItem.cat,
+          description: nextItem.desc,
+          img: nextItem.img,
+          purpose: nextItem.purpose,
+          muscles: nextItem.muscles,
+          level: nextItem.level,
+          under_maintenance: nextItem.underMaintenance,
+          maintenance_note: nextItem.maintenanceNote,
+        })
+        .then(({ error }) => syncError('addEquipment', error))
+    }
     return { ok: true }
   }
 
@@ -754,23 +1056,48 @@ export function GymProvider({ children }: { children: ReactNode }) {
           : e,
       ),
     )
+
+    if (supabase) {
+      const dbPatch: Record<string, unknown> = {}
+      if (patch.name !== undefined) dbPatch.name = patch.name.trim()
+      if (patch.cat !== undefined) dbPatch.cat = patch.cat.trim()
+      if (patch.desc !== undefined) dbPatch.description = patch.desc.trim()
+      if (patch.img !== undefined) dbPatch.img = patch.img.trim()
+      if (patch.purpose !== undefined) dbPatch.purpose = patch.purpose.trim()
+      if (patch.muscles !== undefined) dbPatch.muscles = patch.muscles.trim()
+      if (patch.level !== undefined) dbPatch.level = patch.level.trim()
+      if (patch.underMaintenance !== undefined) dbPatch.under_maintenance = Boolean(patch.underMaintenance)
+      if (patch.maintenanceNote !== undefined) dbPatch.maintenance_note = patch.maintenanceNote.trim()
+      supabase
+        .from('equipment')
+        .update(dbPatch)
+        .eq('id', id)
+        .then(({ error }) => syncError('updateEquipment', error))
+    }
     return { ok: true }
   }
 
   const toggleEquipmentMaintenance = (id: number, note?: string): ActionResult => {
     const denied = requireOwner('equipment')
     if (denied) return denied
+    const target = equipment.find(e => e.id === id)
+    if (!target) return { ok: false, error: 'Equipment not found.' }
+    const nextFlag = !target.underMaintenance
+    const nextNote = nextFlag ? (note !== undefined ? note.trim() : target.maintenanceNote || '') : ''
+
     setEquipment(prev =>
-      prev.map(e => {
-        if (e.id !== id) return e
-        const nextFlag = !e.underMaintenance
-        return {
-          ...e,
-          underMaintenance: nextFlag,
-          maintenanceNote: nextFlag ? (note !== undefined ? note.trim() : e.maintenanceNote || '') : '',
-        }
-      }),
+      prev.map(e =>
+        e.id === id ? { ...e, underMaintenance: nextFlag, maintenanceNote: nextNote } : e,
+      ),
     )
+
+    if (supabase) {
+      supabase
+        .from('equipment')
+        .update({ under_maintenance: nextFlag, maintenance_note: nextNote })
+        .eq('id', id)
+        .then(({ error }) => syncError('toggleEquipmentMaintenance', error))
+    }
     return { ok: true }
   }
 
@@ -778,6 +1105,13 @@ export function GymProvider({ children }: { children: ReactNode }) {
     const denied = requireOwner('equipment')
     if (denied) return denied
     setEquipment(prev => prev.filter(e => e.id !== id))
+    if (supabase) {
+      supabase
+        .from('equipment')
+        .delete()
+        .eq('id', id)
+        .then(({ error }) => syncError('deleteEquipment', error))
+    }
     return { ok: true }
   }
 
@@ -787,33 +1121,44 @@ export function GymProvider({ children }: { children: ReactNode }) {
     preferredTime: string
     notes?: string
   }): ActionResult => {
-    if (!user) {
-      return { ok: false, error: 'Please log in to book a trainer.' }
-    }
+    if (!user) return { ok: false, error: 'Please log in to book a trainer.' }
     const trainer = trainers.find(t => t.id === input.trainerId)
     if (!trainer) return { ok: false, error: 'Trainer not found.' }
     if (!input.preferredDate || !input.preferredTime) {
       return { ok: false, error: 'Please choose a preferred date and time.' }
     }
     const bookedAt = new Date().toISOString().slice(0, 10)
-    setTrainerBookings(prev => {
-      const nextId = prev.reduce((max, b) => Math.max(max, b.id), 0) + 1
-      return [
-        {
-          id: nextId,
-          trainerId: trainer.id,
-          trainerName: trainer.name,
-          memberName: user.name,
-          memberEmail: user.email,
-          preferredDate: input.preferredDate,
-          preferredTime: input.preferredTime,
-          notes: input.notes?.trim() || '',
-          bookedAt,
-          status: 'Confirmed',
-        },
-        ...prev,
-      ]
-    })
+    const nextBooking: TrainerBooking = {
+      id: trainerBookings.reduce((max, b) => Math.max(max, b.id), 0) + 1,
+      trainerId: trainer.id,
+      trainerName: trainer.name,
+      memberName: user.name,
+      memberEmail: user.email,
+      preferredDate: input.preferredDate,
+      preferredTime: input.preferredTime,
+      notes: input.notes?.trim() || '',
+      bookedAt,
+      status: 'Confirmed',
+    }
+    setTrainerBookings(prev => [nextBooking, ...prev])
+
+    if (supabase) {
+      supabase
+        .from('trainer_bookings')
+        .insert({
+          id: nextBooking.id,
+          trainer_id: nextBooking.trainerId,
+          trainer_name: nextBooking.trainerName,
+          member_name: nextBooking.memberName,
+          member_email: nextBooking.memberEmail,
+          preferred_date: nextBooking.preferredDate,
+          preferred_time: nextBooking.preferredTime,
+          notes: nextBooking.notes || '',
+          booked_at: nextBooking.bookedAt,
+          status: nextBooking.status,
+        })
+        .then(({ error }) => syncError('bookTrainer', error))
+    }
     return { ok: true }
   }
 
@@ -827,6 +1172,13 @@ export function GymProvider({ children }: { children: ReactNode }) {
     setTrainerBookings(prev =>
       prev.map(b => (b.id === bookingId ? { ...b, status: 'Cancelled' } : b)),
     )
+    if (supabase) {
+      supabase
+        .from('trainer_bookings')
+        .update({ status: 'Cancelled' })
+        .eq('id', bookingId)
+        .then(({ error }) => syncError('cancelTrainerBooking', error))
+    }
     return { ok: true }
   }
 
@@ -834,6 +1186,13 @@ export function GymProvider({ children }: { children: ReactNode }) {
     const denied = requireOwner('trainer bookings')
     if (denied) return denied
     setTrainerBookings(prev => prev.filter(b => b.id !== bookingId))
+    if (supabase) {
+      supabase
+        .from('trainer_bookings')
+        .delete()
+        .eq('id', bookingId)
+        .then(({ error }) => syncError('removeTrainerBooking', error))
+    }
     return { ok: true }
   }
 
@@ -847,25 +1206,45 @@ export function GymProvider({ children }: { children: ReactNode }) {
     )
     if (existing) {
       setSessionBookings(prev => prev.filter(b => b.id !== existing.id))
+      if (supabase) {
+        supabase
+          .from('session_bookings')
+          .delete()
+          .eq('class_id', classId)
+          .eq('member_email', user.email)
+          .then(({ error }) => syncError('cancelSessionBooking', error))
+      }
       return { ok: true }
     }
+
     const bookedAt = new Date().toISOString().slice(0, 10)
-    setSessionBookings(prev => {
-      const nextId = prev.reduce((max, b) => Math.max(max, b.id), 0) + 1
-      return [
-        {
-          id: nextId,
-          classId: cls.id,
-          className: cls.name,
-          trainerName: cls.trainer,
-          schedule: `${cls.date} ${cls.time}`,
-          memberName: user.name,
-          memberEmail: user.email,
-          bookedAt,
-        },
-        ...prev,
-      ]
-    })
+    const nextBooking: SessionBooking = {
+      id: sessionBookings.reduce((max, b) => Math.max(max, b.id), 0) + 1,
+      classId: cls.id,
+      className: cls.name,
+      trainerName: cls.trainer,
+      schedule: `${cls.date} ${cls.time}`,
+      memberName: user.name,
+      memberEmail: user.email,
+      bookedAt,
+    }
+    setSessionBookings(prev => [nextBooking, ...prev])
+
+    if (supabase) {
+      supabase
+        .from('session_bookings')
+        .insert({
+          id: nextBooking.id,
+          class_id: nextBooking.classId,
+          class_name: nextBooking.className,
+          trainer_name: nextBooking.trainerName,
+          schedule: nextBooking.schedule,
+          member_name: nextBooking.memberName,
+          member_email: nextBooking.memberEmail,
+          booked_at: nextBooking.bookedAt,
+        })
+        .then(({ error }) => syncError('bookSession', error))
+    }
     return { ok: true }
   }
 
@@ -873,6 +1252,13 @@ export function GymProvider({ children }: { children: ReactNode }) {
     const denied = requireOwner('session bookings')
     if (denied) return denied
     setSessionBookings(prev => prev.filter(b => b.id !== bookingId))
+    if (supabase) {
+      supabase
+        .from('session_bookings')
+        .delete()
+        .eq('id', bookingId)
+        .then(({ error }) => syncError('removeSessionBooking', error))
+    }
     return { ok: true }
   }
 
@@ -884,6 +1270,21 @@ export function GymProvider({ children }: { children: ReactNode }) {
     }
     const time = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     setAttendance(prev => [{ date, time, activity }, ...prev])
+
+    if (supabase && user) {
+      supabase
+        .from('member_attendance')
+        .upsert(
+          {
+            member_email: user.email,
+            check_in_date: date,
+            check_in_time: time,
+            activity,
+          },
+          { onConflict: 'member_email,check_in_date' },
+        )
+        .then(({ error }) => syncError('checkInToday', error))
+    }
     return { ok: true }
   }
 
@@ -902,6 +1303,22 @@ export function GymProvider({ children }: { children: ReactNode }) {
       const rest = prev.filter(r => !(r.trainerId === trainerId && r.date === date))
       return [{ trainerId, trainerName: trainer.name, date, status, markedAt }, ...rest]
     })
+
+    if (supabase) {
+      supabase
+        .from('trainer_attendance')
+        .upsert(
+          {
+            trainer_id: trainerId,
+            trainer_name: trainer.name,
+            attendance_date: date,
+            status,
+            marked_at: markedAt,
+          },
+          { onConflict: 'trainer_id,attendance_date' },
+        )
+        .then(({ error }) => syncError('markTrainerAttendance', error))
+    }
     return { ok: true }
   }
 
@@ -910,26 +1327,56 @@ export function GymProvider({ children }: { children: ReactNode }) {
     if (denied) return denied
     if (!date) return { ok: false, error: 'Please select a valid date.' }
     const markedAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    const added: TrainerAttendanceRecord[] = trainers.map(t => ({
+      trainerId: t.id,
+      trainerName: t.name,
+      date,
+      status: 'Present',
+      markedAt,
+    }))
     setTrainerAttendance(prev => {
       const rest = prev.filter(r => r.date !== date)
-      const added: TrainerAttendanceRecord[] = trainers.map(t => ({
-        trainerId: t.id,
-        trainerName: t.name,
-        date,
-        status: 'Present',
-        markedAt,
-      }))
       return [...added, ...rest]
     })
+
+    if (supabase) {
+      supabase
+        .from('trainer_attendance')
+        .upsert(
+          added.map(r => ({
+            trainer_id: r.trainerId,
+            trainer_name: r.trainerName,
+            attendance_date: r.date,
+            status: r.status,
+            marked_at: r.markedAt,
+          })),
+          { onConflict: 'trainer_id,attendance_date' },
+        )
+        .then(({ error }) => syncError('markAllTrainersPresent', error))
+    }
     return { ok: true }
   }
 
   const markNotificationRead = (id: number) => {
     setNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: true } : n)))
+    if (supabase) {
+      supabase
+        .from('notifications')
+        .update({ is_read: true })
+        .eq('id', id)
+        .then(({ error }) => syncError('markNotificationRead', error))
+    }
   }
 
   const markAllNotificationsRead = () => {
     setNotifications(prev => prev.map(n => ({ ...n, read: true })))
+    if (supabase) {
+      supabase
+        .from('notifications')
+        .update({ is_read: true })
+        .eq('is_read', false)
+        .then(({ error }) => syncError('markAllNotificationsRead', error))
+    }
   }
 
   const notifyPendingFees = (memberEmail?: string): ActionResult & { count?: number } => {
@@ -942,20 +1389,36 @@ export function GymProvider({ children }: { children: ReactNode }) {
       return { ok: false, error: 'No members currently have pending or overdue fees.' }
     }
     const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    setNotifications(prev => {
-      let nextId = prev.reduce((max, n) => Math.max(max, n.id), 0) + 1
-      const added: NotificationItem[] = targets.map(m => ({
-        id: nextId++,
-        title: `Fee Reminder — ${m.name}`,
-        message: `Your ${m.planName} membership fee of ₹${m.feeAmount} is ${m.feeStatus.toLowerCase()} (due ${m.feeDueDate}). Please complete payment to avoid interruption.`,
-        time: `Just now • ${nowTime}`,
-        read: false,
-        category: 'fees',
-        recipientName: m.name,
-        recipientEmail: m.email,
-      }))
-      return [...added, ...prev]
-    })
+    let nextId = notifications.reduce((max, n) => Math.max(max, n.id), 0) + 1
+    const added: NotificationItem[] = targets.map(m => ({
+      id: nextId++,
+      title: `Fee Reminder — ${m.name}`,
+      message: `Your ${m.planName} membership fee of ₹${m.feeAmount} is ${m.feeStatus.toLowerCase()} (due ${m.feeDueDate}). Please complete payment to avoid interruption.`,
+      time: `Just now • ${nowTime}`,
+      read: false,
+      category: 'fees',
+      recipientName: m.name,
+      recipientEmail: m.email,
+    }))
+    setNotifications(prev => [...added, ...prev])
+
+    if (supabase) {
+      supabase
+        .from('notifications')
+        .insert(
+          added.map(n => ({
+            id: n.id,
+            title: n.title,
+            message: n.message,
+            time_label: n.time,
+            is_read: false,
+            category: n.category || 'fees',
+            recipient_name: n.recipientName || null,
+            recipient_email: n.recipientEmail || null,
+          })),
+        )
+        .then(({ error }) => syncError('notifyPendingFees', error))
+    }
     return { ok: true, count: targets.length }
   }
 
@@ -969,20 +1432,36 @@ export function GymProvider({ children }: { children: ReactNode }) {
       return { ok: false, error: 'No members have been absent for 2 or more days.' }
     }
     const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    setNotifications(prev => {
-      let nextId = prev.reduce((max, n) => Math.max(max, n.id), 0) + 1
-      const added: NotificationItem[] = targets.map(m => ({
-        id: nextId++,
-        title: `Absence Alert (${m.daysAbsent} days) — ${m.name}`,
-        message: `We missed you at IRONVAULT! You have been absent for ${m.daysAbsent} day${m.daysAbsent === 1 ? '' : 's'} (last visit: ${m.lastVisitDate}). Let us know if you need help getting back on track!`,
-        time: `Just now • ${nowTime}`,
-        read: false,
-        category: 'absence',
-        recipientName: m.name,
-        recipientEmail: m.email,
-      }))
-      return [...added, ...prev]
-    })
+    let nextId = notifications.reduce((max, n) => Math.max(max, n.id), 0) + 1
+    const added: NotificationItem[] = targets.map(m => ({
+      id: nextId++,
+      title: `Absence Alert (${m.daysAbsent} days) — ${m.name}`,
+      message: `We missed you at IRONVAULT! You have been absent for ${m.daysAbsent} day${m.daysAbsent === 1 ? '' : 's'} (last visit: ${m.lastVisitDate}). Let us know if you need help getting back on track!`,
+      time: `Just now • ${nowTime}`,
+      read: false,
+      category: 'absence',
+      recipientName: m.name,
+      recipientEmail: m.email,
+    }))
+    setNotifications(prev => [...added, ...prev])
+
+    if (supabase) {
+      supabase
+        .from('notifications')
+        .insert(
+          added.map(n => ({
+            id: n.id,
+            title: n.title,
+            message: n.message,
+            time_label: n.time,
+            is_read: false,
+            category: n.category || 'absence',
+            recipient_name: n.recipientName || null,
+            recipient_email: n.recipientEmail || null,
+          })),
+        )
+        .then(({ error }) => syncError('notifyAbsentMembers', error))
+    }
     return { ok: true, count: targets.length }
   }
 
@@ -991,6 +1470,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
       value={{
         user,
         isOwner,
+        dbConnected,
         trainers,
         plans,
         equipment,
