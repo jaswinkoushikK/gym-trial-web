@@ -169,6 +169,9 @@ export default function Dashboard() {
 
   const selectTab = (id: SectionId) => {
     setFeedback(null)
+    if (id === 'bookings' || id === 'overview' || id === 'attendance' || id === 'notifications') {
+      refreshData()
+    }
     if (id === 'profile') {
       setProfileForm({
         name: user.name || '',

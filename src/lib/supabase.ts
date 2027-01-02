@@ -5,7 +5,7 @@ const supabaseUrl =
 const supabaseKey =
   import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
   import.meta.env.VITE_SUPABASE_ANON_KEY ||
-  ''
+  'sb_publishable_1NOjPIv5NqHJ0UIWsXdHRg_KDI79xL2'
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseKey)
 

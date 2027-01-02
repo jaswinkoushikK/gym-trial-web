@@ -490,9 +490,20 @@ export function GymProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  // Initial hydrate from Supabase Postgres
+  // Initial hydrate + auto-refresh from Supabase Postgres
   useEffect(() => {
     fetchAllFromSupabase()
+    const onFocus = () => {
+      fetchAllFromSupabase()
+    }
+    window.addEventListener('focus', onFocus)
+    const timer = window.setInterval(() => {
+      fetchAllFromSupabase()
+    }, 15000)
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      window.clearInterval(timer)
+    }
   }, [])
 
   // Keep localStorage mirrored as instant offline cache
