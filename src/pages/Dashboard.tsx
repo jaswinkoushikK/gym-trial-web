@@ -151,6 +151,7 @@ export default function Dashboard() {
     markAllNotificationsRead,
     notifyPendingFees,
     notifyAbsentMembers,
+    notifyExpiringMembers,
   } = useGym()
 
   const nav = useNavigate()
@@ -233,6 +234,25 @@ export default function Dashboard() {
     m => m.feeStatus === 'Pending' || m.feeStatus === 'Overdue',
   )
   const absentMembers = members.filter(m => m.daysAbsent >= 2)
+  const getMemberDaysToExpiry = (expiryDate?: string) => {
+    if (!expiryDate) return Infinity
+    return Math.ceil((new Date(expiryDate).getTime() - nowMs) / (1000 * 60 * 60 * 24))
+  }
+  const expiringMembers = members.filter(m => getMemberDaysToExpiry(m.expiry || m.feeDueDate) <= 7)
+
+  const handleNotifyExpiry = (memberEmail?: string, memberName?: string) => {
+    const res = notifyExpiringMembers(memberEmail)
+    if (res.ok) {
+      showMessage(
+        'ok',
+        memberName
+          ? `Membership expiry alert sent to ${memberName}.`
+          : `Sent membership expiry alerts to ${res.count} member${res.count === 1 ? '' : 's'}.`,
+      )
+    } else {
+      showMessage('err', res.error || 'Could not send expiry alerts.')
+    }
+  }
 
   const handleNotifyFees = (memberEmail?: string, memberName?: string) => {
     const res = notifyPendingFees(memberEmail)
@@ -672,6 +692,29 @@ export default function Dashboard() {
           </div>
         )}
 
+        {!isOwner && user.expiry && getMemberDaysToExpiry(user.expiry) <= 7 && (
+          <div className="mb-4 px-4 py-3 rounded-lg border bg-rose-500/10 border-rose-500/40 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-sm text-rose-200">
+              <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0" />
+              <span>
+                {getMemberDaysToExpiry(user.expiry) < 0 ? (
+                  <>Your membership <strong>expired on {user.expiry}</strong>. Renew now to restore access.</>
+                ) : getMemberDaysToExpiry(user.expiry) === 0 ? (
+                  <>Your membership <strong>expires today ({user.expiry})</strong>. Renew now to avoid interruption.</>
+                ) : (
+                  <>Your membership is ending soon — <strong>{getMemberDaysToExpiry(user.expiry)} day{getMemberDaysToExpiry(user.expiry) === 1 ? '' : 's'} left</strong> (expires {user.expiry}).</>
+                )}
+              </span>
+            </div>
+            <Link
+              to="/memberships"
+              className="px-3.5 py-1.5 bg-rose-500 hover:bg-rose-400 text-white font-semibold rounded text-xs shrink-0"
+            >
+              Renew Plan
+            </Link>
+          </div>
+        )}
+
         {active === 'overview' && (
           <div>
             <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
@@ -700,6 +743,14 @@ export default function Dashboard() {
                   >
                     <CreditCard className="w-4 h-4" />
                     Send Fees Alerts ({pendingFeeMembers.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleNotifyExpiry()}
+                    className="px-4 py-2.5 bg-rose-500 hover:bg-rose-400 text-white font-semibold rounded text-sm flex items-center gap-2 transition-colors shadow"
+                  >
+                    <AlertTriangle className="w-4 h-4" />
+                    Send Expiry Alerts ({expiringMembers.length})
                   </button>
                 </div>
               )}
@@ -892,6 +943,14 @@ export default function Dashboard() {
                       <CreditCard className="w-4 h-4" />
                       Send Fees Alerts ({pendingFeeMembers.length})
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => handleNotifyExpiry()}
+                      className="px-4 py-2 bg-rose-500 hover:bg-rose-400 text-white font-semibold rounded text-sm flex items-center gap-2 transition-colors"
+                    >
+                      <AlertTriangle className="w-4 h-4" />
+                      Send Expiry Alerts ({expiringMembers.length})
+                    </button>
                   </div>
                 </div>
 
@@ -902,65 +961,90 @@ export default function Dashboard() {
                         <th className="px-4 py-2.5">Member</th>
                         <th className="px-4 py-2.5">Plan / Fee</th>
                         <th className="px-4 py-2.5">Fee Status</th>
+                        <th className="px-4 py-2.5">Membership Expiry</th>
                         <th className="px-4 py-2.5">Absence</th>
                         <th className="px-4 py-2.5 text-right">Send Alert</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/10">
-                      {members.map(m => (
-                        <tr key={m.id}>
-                          <td className="px-4 py-3">
-                            <div className="font-medium">{m.name}</div>
-                            <div className="text-xs text-gray-400">{m.email}</div>
-                          </td>
-                          <td className="px-4 py-3">
-                            <div>{m.planName} — ₹{m.feeAmount}</div>
-                            <div className="text-xs text-gray-400">Due {m.feeDueDate}</div>
-                          </td>
-                          <td className="px-4 py-3">
-                            <span
-                              className={`px-2 py-0.5 rounded text-xs font-medium ${
-                                m.feeStatus === 'Paid'
-                                  ? 'bg-green-500/20 text-green-300'
-                                  : m.feeStatus === 'Pending'
-                                    ? 'bg-amber-500/20 text-amber-300'
-                                    : 'bg-red-500/20 text-red-300'
-                              }`}
-                            >
-                              {m.feeStatus}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3">
-                            {m.daysAbsent >= 2 ? (
-                              <span className="px-2 py-0.5 rounded text-xs font-medium bg-orange-500/20 text-orange-300">
-                                {m.daysAbsent} days absent
-                              </span>
-                            ) : (
-                              <span className="text-xs text-gray-400">
-                                Active ({m.lastVisitDate})
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 text-right whitespace-nowrap">
-                            <div className="inline-flex gap-2">
-                              <button
-                                type="button"
-                                onClick={() => handleNotifyFees(m.email, m.name)}
-                                className="px-2.5 py-1 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 rounded text-xs"
+                      {members.map(m => {
+                        const expDate = m.expiry || m.feeDueDate
+                        const expDays = getMemberDaysToExpiry(expDate)
+                        return (
+                          <tr key={m.id}>
+                            <td className="px-4 py-3">
+                              <div className="font-medium">{m.name}</div>
+                              <div className="text-xs text-gray-400">{m.email}</div>
+                            </td>
+                            <td className="px-4 py-3">
+                              <div>{m.planName} — ₹{m.feeAmount}</div>
+                              <div className="text-xs text-gray-400">Due {m.feeDueDate}</div>
+                            </td>
+                            <td className="px-4 py-3">
+                              <span
+                                className={`px-2 py-0.5 rounded text-xs font-medium ${
+                                  m.feeStatus === 'Paid'
+                                    ? 'bg-green-500/20 text-green-300'
+                                    : m.feeStatus === 'Pending'
+                                      ? 'bg-amber-500/20 text-amber-300'
+                                      : 'bg-red-500/20 text-red-300'
+                                }`}
                               >
-                                Fees
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleNotifyAbsent(m.email, m.name)}
-                                className="px-2.5 py-1 bg-orange-500/20 hover:bg-orange-500/30 text-orange-300 border border-orange-500/30 rounded text-xs"
-                              >
-                                Absent
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
+                                {m.feeStatus}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3">
+                              {expDays < 0 ? (
+                                <span className="px-2 py-0.5 rounded text-xs font-medium bg-rose-500/20 text-rose-300">
+                                  Expired ({expDate})
+                                </span>
+                              ) : expDays <= 7 ? (
+                                <span className="px-2 py-0.5 rounded text-xs font-medium bg-rose-500/20 text-rose-300">
+                                  {expDays}d left ({expDate})
+                                </span>
+                              ) : (
+                                <span className="text-xs text-gray-300">{expDate}</span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3">
+                              {m.daysAbsent >= 2 ? (
+                                <span className="px-2 py-0.5 rounded text-xs font-medium bg-orange-500/20 text-orange-300">
+                                  {m.daysAbsent} days absent
+                                </span>
+                              ) : (
+                                <span className="text-xs text-gray-400">
+                                  Active ({m.lastVisitDate})
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3 text-right whitespace-nowrap">
+                              <div className="inline-flex gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleNotifyFees(m.email, m.name)}
+                                  className="px-2.5 py-1 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 rounded text-xs"
+                                >
+                                  Fees
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleNotifyAbsent(m.email, m.name)}
+                                  className="px-2.5 py-1 bg-orange-500/20 hover:bg-orange-500/30 text-orange-300 border border-orange-500/30 rounded text-xs"
+                                >
+                                  Absent
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleNotifyExpiry(m.email, m.name)}
+                                  className="px-2.5 py-1 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 rounded text-xs"
+                                >
+                                  Expiry
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        )
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -2259,6 +2343,14 @@ export default function Dashboard() {
                       <CreditCard className="w-4 h-4" />
                       Send Fees Alerts ({pendingFeeMembers.length})
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => handleNotifyExpiry()}
+                      className="px-4 py-2 bg-rose-500 hover:bg-rose-400 text-white font-semibold rounded text-sm flex items-center gap-2"
+                    >
+                      <AlertTriangle className="w-4 h-4" />
+                      Send Expiry Alerts ({expiringMembers.length})
+                    </button>
                   </div>
                 </div>
 
@@ -2563,6 +2655,14 @@ export default function Dashboard() {
                       <CreditCard className="w-4 h-4" />
                       Send Fees Alerts ({pendingFeeMembers.length})
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => handleNotifyExpiry()}
+                      className="px-3.5 py-2 bg-rose-500 hover:bg-rose-400 text-white font-semibold rounded text-sm flex items-center gap-1.5"
+                    >
+                      <AlertTriangle className="w-4 h-4" />
+                      Send Expiry Alerts ({expiringMembers.length})
+                    </button>
                   </>
                 )}
                 {unreadCount > 0 && (
@@ -2581,22 +2681,31 @@ export default function Dashboard() {
                 <div
                   key={n.id}
                   className={`p-4 rounded-xl border flex items-start justify-between gap-4 ${
-                    n.category === 'fees'
+                    n.category === 'expiry'
                       ? n.read
-                        ? 'bg-white/5 border-amber-500/20'
-                        : 'bg-amber-500/10 border-amber-500/40'
-                      : n.category === 'absence'
+                        ? 'bg-white/5 border-rose-500/20'
+                        : 'bg-rose-500/10 border-rose-500/40'
+                      : n.category === 'fees'
                         ? n.read
-                          ? 'bg-white/5 border-orange-500/20'
-                          : 'bg-orange-500/10 border-orange-500/40'
-                        : n.read
-                          ? 'bg-white/5 border-white/10'
-                          : 'bg-yellow-500/10 border-yellow-500/40'
+                          ? 'bg-white/5 border-amber-500/20'
+                          : 'bg-amber-500/10 border-amber-500/40'
+                        : n.category === 'absence'
+                          ? n.read
+                            ? 'bg-white/5 border-orange-500/20'
+                            : 'bg-orange-500/10 border-orange-500/40'
+                          : n.read
+                            ? 'bg-white/5 border-white/10'
+                            : 'bg-yellow-500/10 border-yellow-500/40'
                   }`}
                 >
                   <div>
                     <div className="font-semibold flex flex-wrap items-center gap-2">
                       {n.title}
+                      {n.category === 'expiry' && (
+                        <span className="text-[10px] uppercase px-2 py-0.5 rounded bg-rose-500 text-white font-bold">
+                          Expiry
+                        </span>
+                      )}
                       {n.category === 'fees' && (
                         <span className="text-[10px] uppercase px-2 py-0.5 rounded bg-amber-500 text-black font-bold">
                           Fees

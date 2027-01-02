@@ -115,6 +115,7 @@ export interface GymMember {
   feeStatus: 'Paid' | 'Pending' | 'Overdue'
   lastVisitDate: string
   daysAbsent: number
+  expiry?: string
 }
 
 export interface NotificationItem {
@@ -123,7 +124,7 @@ export interface NotificationItem {
   message: string
   time: string
   read: boolean
-  category?: 'general' | 'fees' | 'absence'
+  category?: 'general' | 'fees' | 'absence' | 'expiry'
   recipientName?: string
   recipientEmail?: string
 }
@@ -279,6 +280,10 @@ interface GymContextValue {
   markAllNotificationsRead: () => void
   notifyPendingFees: (memberEmail?: string) => ActionResult & { count?: number }
   notifyAbsentMembers: (memberEmail?: string) => ActionResult & { count?: number }
+  notifyExpiringMembers: (
+    memberEmail?: string,
+    withinDays?: number,
+  ) => ActionResult & { count?: number }
 }
 
 const GymContext = createContext<GymContextValue | null>(null)
@@ -428,6 +433,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
           feeStatus: (m.fee_status as GymMember['feeStatus']) || 'Pending',
           lastVisitDate: m.last_visit_date || '',
           daysAbsent: Number(m.days_absent || 0),
+          expiry: m.expiry || m.fee_due_date || '2027-01-15',
         })),
       )
     }
@@ -652,6 +658,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
           feeStatus: 'Pending',
           lastVisitDate: today,
           daysAbsent: 0,
+          expiry: '2027-01-15',
         },
         ...prev,
       ]
@@ -1532,6 +1539,71 @@ export function GymProvider({ children }: { children: ReactNode }) {
     return { ok: true, count: targets.length }
   }
 
+  const notifyExpiringMembers = (
+    memberEmail?: string,
+    withinDays = 7,
+  ): ActionResult & { count?: number } => {
+    const denied = requireOwner('membership expiry alerts')
+    if (denied) return denied
+    const now = Date.now()
+    const daysRemaining = (m: GymMember) => {
+      const targetDate = m.expiry || m.feeDueDate
+      if (!targetDate) return Infinity
+      const ms = new Date(targetDate).getTime() - now
+      return Math.ceil(ms / (1000 * 60 * 60 * 24))
+    }
+    const targets = memberEmail
+      ? members.filter(m => m.email.toLowerCase() === memberEmail.toLowerCase())
+      : members.filter(m => daysRemaining(m) <= withinDays)
+    if (targets.length === 0) {
+      return {
+        ok: false,
+        error: `No members have memberships expiring within ${withinDays} days.`,
+      }
+    }
+    const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    let nextId = notifications.reduce((max, n) => Math.max(max, n.id), 0) + 1
+    const added: NotificationItem[] = targets.map(m => {
+      const left = daysRemaining(m)
+      const expDate = m.expiry || m.feeDueDate || 'soon'
+      const statusText =
+        left < 0
+          ? `expired ${Math.abs(left)} day${Math.abs(left) === 1 ? '' : 's'} ago`
+          : left === 0
+            ? 'expires today'
+            : `expires in ${left} day${left === 1 ? '' : 's'}`
+      return {
+        id: nextId++,
+        title: `Membership Expiry Alert — ${m.name}`,
+        message: `Your ${m.planName} membership ${statusText} (on ${expDate}). Renew now to continue enjoying uninterrupted access at IRONVAULT.`,
+        time: `Just now • ${nowTime}`,
+        read: false,
+        category: 'expiry',
+        recipientName: m.name,
+        recipientEmail: m.email,
+      }
+    })
+    setNotifications(prev => [...added, ...prev])
+
+    if (supabase) {
+      supabase
+        .from('notifications')
+        .insert(
+          added.map(n => ({
+            title: n.title,
+            message: n.message,
+            time_label: n.time,
+            is_read: false,
+            category: 'expiry',
+            recipient_name: n.recipientName || null,
+            recipient_email: n.recipientEmail || null,
+          })),
+        )
+        .then(({ error }) => syncError('notifyExpiringMembers', error))
+    }
+    return { ok: true, count: targets.length }
+  }
+
   return (
     <GymContext.Provider
       value={{
@@ -1580,6 +1652,7 @@ export function GymProvider({ children }: { children: ReactNode }) {
         markAllNotificationsRead,
         notifyPendingFees,
         notifyAbsentMembers,
+        notifyExpiringMembers,
       }}
     >
       {children}

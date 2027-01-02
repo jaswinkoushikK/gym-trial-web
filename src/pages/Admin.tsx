@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CreditCard, Lock, UserX } from 'lucide-react'
+import { AlertTriangle, CreditCard, Lock, UserX } from 'lucide-react'
 import { useGym } from '../context/GymContext'
 
 export default function Admin() {
@@ -15,8 +15,10 @@ export default function Admin() {
     sessionBookings,
     notifyPendingFees,
     notifyAbsentMembers,
+    notifyExpiringMembers,
   } = useGym()
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+  const [nowMs] = useState(() => Date.now())
 
   if (!isOwner) {
     return (
@@ -43,6 +45,12 @@ export default function Admin() {
     m => m.feeStatus === 'Pending' || m.feeStatus === 'Overdue',
   ).length
   const absentCount = members.filter(m => m.daysAbsent >= 2).length
+  const expiringCount = members.filter(m => {
+    const exp = m.expiry || m.feeDueDate
+    if (!exp) return false
+    const days = Math.ceil((new Date(exp).getTime() - nowMs) / (1000 * 60 * 60 * 24))
+    return days <= 7
+  }).length
 
   const stats = [
     { label: 'Trainer Bookings', value: trainerBookings.length },
@@ -100,6 +108,21 @@ export default function Admin() {
         >
           <CreditCard className="w-4 h-4" />
           Send Fees Alerts ({pendingFeeCount})
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const res = notifyExpiringMembers()
+            setNotice(
+              res.ok
+                ? { type: 'ok', text: `Sent membership expiry alerts to ${res.count} member${res.count === 1 ? '' : 's'}.` }
+                : { type: 'err', text: res.error || 'Could not send expiry alerts.' },
+            )
+          }}
+          className="px-5 py-2.5 bg-rose-500 hover:bg-rose-400 text-white font-semibold rounded text-sm flex items-center gap-2"
+        >
+          <AlertTriangle className="w-4 h-4" />
+          Send Expiry Alerts ({expiringCount})
         </button>
         <Link
           to="/dashboard?tab=attendance"

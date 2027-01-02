@@ -122,7 +122,7 @@ create table if not exists public.notifications (
   message text not null,
   time_label text not null default 'Just now',
   is_read boolean not null default false,
-  category text not null default 'general' check (category in ('general', 'fees', 'absence')),
+  category text not null default 'general' check (category in ('general', 'fees', 'absence', 'expiry')),
   recipient_name text,
   recipient_email text,
   created_at timestamptz not null default now()
